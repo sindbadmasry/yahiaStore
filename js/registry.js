@@ -8,7 +8,7 @@
 window.APPS = [
     { id: 'dashboard', name: 'لوحة المعلومات', icon: 'fa-chart-line', color: '#017E84', menus: [{ action: 'dashboard.main', label: 'نظرة عامة' }] },
     { id: 'pos', name: 'نقطة البيع', icon: 'fa-cash-register', color: '#E46F78', menus: [] },
-    { id: 'sales', name: 'المبيعات', icon: 'fa-file-invoice-dollar', color: '#F1A33F', menus: [{ action: 'sales.orders', label: 'الفواتير' }, { action: 'sales.returns', label: 'المرتجعات' }, { action: 'sales.lines', label: 'تحليل المبيعات' }] },
+    { id: 'sales', name: 'المبيعات', icon: 'fa-file-invoice-dollar', color: '#F1A33F', menus: [{ action: 'sales.orders', label: 'الفواتير' }, { action: 'sales.returns', label: 'المرتجعات' }, { action: 'sales.voided', label: 'الملغاة', admin: true }, { action: 'sales.lines', label: 'تحليل المبيعات' }] },
     { id: 'inventory', name: 'المخزون', icon: 'fa-boxes-stacked', color: '#7C6CBF', admin: true, menus: [{ action: 'inventory.products', label: 'المنتجات' }, { action: 'inventory.reorder', label: 'إعادة الطلب' }, { action: 'inventory.counts', label: 'الجرد' }, { action: 'inventory.serials', label: 'السيريال والضمان' }, { action: 'inventory.transfers', label: 'تحويلات الفروع' }, { action: 'inventory.valuation', label: 'تقييم المخزون' }] },
     { id: 'maintenance', name: 'الصيانة', icon: 'fa-screwdriver-wrench', color: '#3E87C4', menus: [{ action: 'maintenance.requests', label: 'طلبات الصيانة' }] },
     { id: 'customers', name: 'العملاء', icon: 'fa-address-book', color: '#E26B6B', admin: true, menus: [{ action: 'customers.list', label: 'العملاء' }] },
@@ -55,7 +55,7 @@ window.RegistryMixin = {
             {
                 id: 'sales.orders', app: 'sales', title: 'الفواتير', views: ['list', 'kanban'],
                 records: () => app.data.Sales || [],
-                searchFields: ['Customer', r => app.saleRef(r), 'User', 'Payment_Type'],
+                searchFields: ['Customer', r => app.saleRef(r), 'Invoice_ID', 'User', 'Payment_Type'],
                 dateField: 'Date',
                 defaultSort: { key: 'Date', dir: 'desc' },
                 filters: [
@@ -97,7 +97,7 @@ window.RegistryMixin = {
                     const out = [];
                     (app.data.Sales || []).forEach(s => app.saleItems(s).forEach((it, i) => {
                         const inv = app.invByCode(it.code);
-                        const cost = inv ? U.num(inv.Cost_Price) : 0;
+                        const cost = app.lineCost(it);
                         out.push({ _k: s._i + '-' + i, sale: s, Date: s.Date, ref: app.saleRef(s), customer: s.Customer || 'عميل نقدي', name: inv ? inv.Product_Name : (it.name || it.code), code: it.code, category: inv ? (inv.Category || 'غير مصنف') : 'غير مصنف', qty: U.num(it.qty), price: U.num(it.price), total: U.num(it.price) * U.num(it.qty), profit: (U.num(it.price) - cost) * U.num(it.qty), user: s.User || '' });
                     }));
                     return out;
@@ -128,9 +128,26 @@ window.RegistryMixin = {
             },
 
             {
+                id: 'sales.voided', app: 'sales', title: 'الفواتير الملغاة', views: ['list'],
+                records: () => app.data.VoidedSales || [],
+                searchFields: ['Customer', r => app.saleRef(r), 'Invoice_ID', 'Voided_By', 'Void_Reason'],
+                dateField: 'Date',
+                defaultSort: { key: 'Voided_At', dir: 'desc' },
+                columns: [
+                    { key: 'ref', label: 'الرقم', value: r => app.saleRef(r), cls: 'fw-semibold' },
+                    { key: 'Date', label: 'تاريخ الفاتورة', type: 'datetime' },
+                    { key: 'Customer', label: 'العميل', value: r => r.Customer || 'عميل نقدي' },
+                    { key: 'Voided_At', label: 'تاريخ الإلغاء', type: 'datetime', mobile: false },
+                    { key: 'Voided_By', label: 'ألغاها', mobile: false },
+                    { key: 'Void_Reason', label: 'السبب', mobile: false },
+                    money('Total', 'الإجمالي', { value: r => U.num(r.Total) })
+                ],
+                open: r => app.openSale(r)
+            },
+            {
                 id: 'sales.returns', app: 'sales', title: 'المرتجعات', views: ['list', 'kanban'],
                 records: () => app.data.Returns || [],
-                searchFields: ['ID', 'Invoice_ID', 'Customer', 'Reason', 'User'],
+                searchFields: ['ID', 'Doc_No', 'Invoice_ID', 'Customer', 'Reason', 'User', r => app.invoiceNo(r.Invoice_ID)],
                 dateField: 'Date',
                 defaultSort: { key: 'Date', dir: 'desc' },
                 filters: [
@@ -140,9 +157,9 @@ window.RegistryMixin = {
                 ],
                 groupBys: [{ id: 'method', label: 'طريقة الرد', fn: r => app.REFUND_LABELS[r.Refund_Method] || r.Refund_Method }, { id: 'customer', label: 'العميل', fn: r => r.Customer || 'عميل نقدي' }, { id: 'month', label: 'الشهر', fn: r => U.toDayKey(r.Date).slice(0, 7), sortDesc: true }],
                 columns: [
-                    { key: 'ID', label: 'الرقم', cls: 'fw-semibold' },
+                    { key: 'ref', label: 'الرقم', value: r => app.docRef(r), cls: 'fw-semibold' },
                     { key: 'Date', label: 'التاريخ', type: 'datetime' },
-                    { key: 'Invoice_ID', label: 'الفاتورة' },
+                    { key: 'Invoice_ID', label: 'الفاتورة', value: r => app.invoiceNo(r.Invoice_ID) },
                     { key: 'Customer', label: 'العميل', value: r => r.Customer || 'عميل نقدي' },
                     { key: 'method', label: 'الرد', type: 'badge', badge: r => ({ text: app.REFUND_LABELS[r.Refund_Method] || r.Refund_Method, cls: r.Refund_Method === 'Debt' ? 'badge-warning' : 'badge-info' }), mobile: false },
                     { key: 'Reason', label: 'السبب', mobile: false },
@@ -435,7 +452,7 @@ window.RegistryMixin = {
             {
                 id: 'purchases.invoices', app: 'purchases', title: 'فواتير المشتريات', views: ['list', 'kanban'],
                 records: () => app.data.Purchases || [],
-                searchFields: [r => app.supplierName(r), 'Invoice_ID', 'ID', 'Note'],
+                searchFields: [r => app.supplierName(r), 'Invoice_ID', 'ID', 'Doc_No', 'Note'],
                 dateField: 'Date',
                 defaultSort: { key: 'Date', dir: 'desc' },
                 filters: [
@@ -444,7 +461,7 @@ window.RegistryMixin = {
                 ],
                 groupBys: [{ id: 'supplier', label: 'المورد', fn: r => app.supplierName(r) }, { id: 'month', label: 'الشهر', fn: r => U.toDayKey(r.Date).slice(0, 7), sortDesc: true }],
                 columns: [
-                    { key: 'ref', label: 'الرقم', value: r => r.Invoice_ID || r.ID || ('#' + (r._i + 1)), cls: 'fw-semibold' },
+                    { key: 'ref', label: 'الرقم', value: r => r.Doc_No || r.Invoice_ID || r.ID || ('#' + (r._i + 1)), cls: 'fw-semibold' },
                     { key: 'Date', label: 'التاريخ', type: 'date' },
                     { key: 'supplier', label: 'المورد', value: r => app.supplierName(r) },
                     { key: 'Payment_Type', label: 'الدفع', type: 'badge', badge: r => r.Payment_Type === 'Credit' ? { text: 'آجل', cls: 'badge-danger' } : { text: 'نقدي', cls: 'badge-success' } },
@@ -454,7 +471,7 @@ window.RegistryMixin = {
                 kanban: {
                     avatar: r => app.supplierName(r),
                     title: r => app.supplierName(r),
-                    sub: r => (r.Invoice_ID || r.ID || '') + ' • ' + U.date(r.Date),
+                    sub: r => (r.Doc_No || r.Invoice_ID || r.ID || '') + ' • ' + U.date(r.Date),
                     badge: r => r.Payment_Type === 'Credit' ? { text: 'آجل', cls: 'badge-danger' } : { text: 'نقدي', cls: 'badge-success' },
                     amount: r => U.money(r.Total)
                 },

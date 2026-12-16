@@ -13,16 +13,18 @@
     const MAIN_STORE = 'الرئيسي';
     const TABLES = ['Inventory', 'Maintenance', 'Wallets', 'Sales', 'Settings', 'Users', 'Expenses', 'Customers', 'Installments',
         'Suppliers', 'Purchases', 'SupplierPayments', 'InstPayments', 'Returns', 'Serials', 'StockCounts', 'Shifts', 'Audit',
-        'Config', 'BranchStock', 'Transfers', 'ProductExtras', 'MaintLog', 'WalletAccounts', 'WalletChecks'];
+        'Config', 'BranchStock', 'Transfers', 'ProductExtras', 'MaintLog', 'WalletAccounts', 'WalletChecks', 'Counters'];
     const ADMIN_TABLES = ['Audit'];
-    const NO_RESTORE = ['Users', 'Audit'];
+    const NO_RESTORE = ['Users', 'Audit', 'Counters'];
+    /** Documents that get a sequential, gap-free number (per year) once they reach the server. */
+    const NUMBERED = { Sales: { key: 'Invoice_ID', prefix: 'INV' }, Returns: { key: 'ID', prefix: 'RET' }, Purchases: { key: 'ID', prefix: 'PUR' } };
     const USER_DOMAIN = '@users.2m-erp.app';
 
     let app = null, auth = null, db = null, FV = null, emulator = null;
     const cache = {};
     TABLES.forEach(t => { cache[t] = []; });
     const meta = { pending: {}, fromCache: {}, loaded: {} };
-    let unsubs = [], onDataCb = null, emitTimer = null;
+    let unsubs = [], onDataCb = null, emitTimer = null, numberTimer = null;
 
     // ------------------------------------------------------------------ utils
     const num = v => { const n = Number(v); return isFinite(n) ? n : 0; };
@@ -170,6 +172,9 @@
                 offline: Object.values(meta.fromCache).some(Boolean),
                 loaded: TABLES.every(t => meta.loaded[t] || !watched(t))
             });
+            if (!Object.values(meta.pending).some(Boolean) && !Object.values(meta.fromCache).some(Boolean)) {
+                clearTimeout(numberTimer); numberTimer = setTimeout(numberPending, 1500);
+            }
         }, 40);
     }
     let syncAdmin = false, syncGen = 0;
@@ -221,10 +226,10 @@
             if (!name || !round2(amount)) return;
             this.add('Wallets', this.stamp({ ID: newId('W'), Date: this.t, Wallet_Name: name, Type: type, Amount: round2(amount), Profit_Margin: 0, Notes: notes || '', Source: source }));
         }
-        stock(code, delta) {
+        stock(code, delta, store) {
             if (!round2(delta) || !byKey('Inventory', 'Code', code)) return;
             this.inc('Inventory', code, 'Stock', delta);
-            this.branch(code, this.ctx.store, delta);
+            this.branch(code, store || this.ctx.store, delta);
         }
         branch(code, store, delta) {
             if (!store || store === MAIN_STORE || !round2(delta)) return;
@@ -285,10 +290,41 @@
         return { added, duplicates };
     }
     const isAdminOnly = (c) => (c.isAdmin ? null : fail('هذه العملية للمديرين فقط'));
+    function cfgValue(key) { const r = byKey('Config', 'Key', key); return r ? r.Value : undefined; }
+    /** Quantity on hand of a product in a store (the main store holds what no branch holds). */
+    function storeQty(code, store) {
+        const item = byKey('Inventory', 'Code', code);
+        const total = item ? num(item.Stock) : 0;
+        if (list(cfgValue('branches')).length <= 1) return total;
+        const rows = cache.BranchStock.filter(r => String(r.Code) === String(code));
+        if (!store || store === MAIN_STORE) return total - rows.reduce((t, r) => t + num(r.Qty), 0);
+        const r = rows.find(x => x.Store === store);
+        return r ? num(r.Qty) : 0;
+    }
+    /** Lines that would take a product below zero in the seller's store. */
+    function stockShortages(items, store) {
+        const need = {};
+        items.forEach(i => { const k = String(i.code); need[k] = (need[k] || 0) + num(i.qty); });
+        const out = [];
+        Object.keys(need).forEach(code => {
+            const p = byKey('Inventory', 'Code', code);
+            if (!p) return;
+            const have = storeQty(code, store);
+            if (need[code] > have) out.push({ code, name: p.Product_Name, need: need[code], have });
+        });
+        return out;
+    }
+    const allowNegative = () => { const v = cfgValue('allow_negative_stock'); return v === true || v === 'true' || v === 1 || v === '1'; };
+    /** Weighted average cost after receiving qty at unitCost. */
+    function avgCost(p, qty, unitCost) {
+        const oldQty = Math.max(0, num(p.Stock)), oldCost = num(p.Cost_Price);
+        if (oldQty + qty <= 0 || oldQty <= 0 || !oldCost) return round2(unitCost);
+        return Math.round(((oldQty * oldCost + qty * unitCost) / (oldQty + qty)) * 10000) / 10000;
+    }
 
     const ACTIONS = {
         // ---------------- sales
-        processSale(d, B) {
+        processSale(d, B, c) {
             const co = d.checkoutDetails || {};
             const items = list(d.items).filter(i => num(i.qty) > 0);
             if (!items.length) return fail('السلة فارغة');
@@ -296,6 +332,10 @@
             const total = round2(d.total !== undefined ? d.total : items.reduce((s, i) => s + num(i.price) * num(i.qty), 0));
             const customer = String(co.customer || '').trim() || 'عميل نقدي';
             if ((type === 'Credit' || type === 'Installment') && customer === 'عميل نقدي') return fail('اسم العميل إلزامي في البيع الآجل والتقسيط');
+            const short = stockShortages(items, B.ctx.store);
+            if (short.length && !allowNegative() && !(d.override && c.isAdmin)) {
+                return Object.assign(fail('الكمية غير متوفرة: ' + short.map(x => x.name + ' (المتاح ' + x.have + ' والمطلوب ' + x.need + ')').join('، ')), { stock: true, shortages: short });
+            }
             const id = newId('INV');
             const paid = (type === 'Cash' || type === 'Wallet') ? total : Math.min(total, round2(co.paid));
             const upd = co.updateCashOrWallet !== false;
@@ -324,11 +364,12 @@
                 }), false);
             }
             const lines = items.map(i => {
-                const o = { code: String(i.code), name: i.name || '', price: num(i.price), qty: num(i.qty) };
+                const p = byKey('Inventory', 'Code', i.code);
+                const o = { code: String(i.code), name: i.name || (p ? p.Product_Name : ''), price: num(i.price), qty: num(i.qty), cost: p ? round2(p.Cost_Price) : 0 };
                 if (i.serial) { o.serial = String(i.serial).trim(); o.warrantyMonths = num(i.warrantyMonths); }
                 return o;
             });
-            B.set('Sales', id, B.stamp({ Invoice_ID: id, Date: B.t, Customer: customer, Payment_Type: type, Total: total, Paid: paid, Wallet_Name: walletName, Contract_ID: contractId, Items_JSON: JSON.stringify(lines) }), false);
+            B.set('Sales', id, B.stamp({ Invoice_ID: id, Date: B.t, Customer: customer, Payment_Type: type, Total: total, Paid: paid, Wallet_Name: walletName, Contract_ID: contractId, Items_JSON: JSON.stringify(lines), Funds_Updated: upd, Negative_Stock: short.length ? short.map(x => x.code).join(',') : '' }), false);
             lines.forEach(it => {
                 B.stock(it.code, -it.qty);
                 if (it.serial) markSerialSold(B, it, id, customer);
@@ -336,15 +377,60 @@
             B.customer(customer);
             return { invoiceId: id, contractId };
         },
+        voidSale(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const s = byKey('Sales', 'Invoice_ID', d.id);
+            if (!s) return fail('الفاتورة غير موجودة');
+            if (s.Voided) return fail('الفاتورة ملغاة من قبل');
+            if (cache.Returns.some(r => String(r.Invoice_ID) === String(s.Invoice_ID))) return fail('على الفاتورة مرتجعات: لا يمكن إلغاؤها، استخدم المرتجع');
+            const contract = s.Contract_ID ? byKey('Installments', 'ID', s.Contract_ID) : null;
+            if (contract && num(contract.Paid) > 0) return fail('تم تحصيل أقساط على هذه الفاتورة: لا يمكن إلغاؤها');
+            const reason = String(d.reason || '').trim();
+            const store = s.Store || B.ctx.store;
+            list(s.Items_JSON).forEach(it => {
+                B.stock(it.code, num(it.qty), store);
+                if (it.serial) B.set('Serials', String(it.serial).trim(), { Status: 'InStock', Invoice_ID: '', Customer: '', Sold_Date: '', Warranty_End: '', Notes: 'إلغاء فاتورة ' + s.Invoice_ID });
+            });
+            const paid = round2(s.Paid !== undefined && s.Paid !== '' ? s.Paid : s.Total);
+            if (s.Funds_Updated !== false && paid) {
+                if (s.Wallet_Name && (s.Payment_Type === 'Wallet' || s.Payment_Type === 'Installment')) B.wallet(s.Wallet_Name, OUT, paid, 'إلغاء فاتورة ' + s.Invoice_ID, 'void');
+                else B.cash(-paid);
+            }
+            if (contract) B.set('Installments', contract._id, { Voided: true, Voided_At: B.t });
+            B.set('Sales', s._id, { Voided: true, Voided_By: B.ctx.user, Voided_At: B.t, Void_Reason: reason });
+            return {};
+        },
         processReturn(d, B) {
             const items = list(d.items).filter(i => num(i.qty) > 0);
             if (!items.length) return fail('لا توجد أصناف للمرتجع');
+            const sale = d.invoiceId ? byKey('Sales', 'Invoice_ID', d.invoiceId) : null;
+            if (d.invoiceId && !sale) return fail('الفاتورة الأصلية غير موجودة');
+            if (sale && sale.Voided) return fail('الفاتورة ملغاة ولا يمكن الإرجاع منها');
+            const saleLines = sale ? list(sale.Items_JSON) : [];
+            if (sale) {
+                const prev = cache.Returns.filter(r => String(r.Invoice_ID) === String(d.invoiceId));
+                const returned = code => prev.reduce((t, r) => t + list(r.Items_JSON).reduce((x, it) => x + (String(it.code) === String(code) ? num(it.qty) : 0), 0), 0);
+                const asked = {};
+                items.forEach(i => { asked[String(i.code)] = (asked[String(i.code)] || 0) + num(i.qty); });
+                for (const code of Object.keys(asked)) {
+                    const sold = saleLines.filter(l => String(l.code) === code).reduce((t, l) => t + num(l.qty), 0);
+                    const left = sold - returned(code);
+                    if (asked[code] > left) return fail('الكمية المرتجعة من الصنف ' + code + ' أكبر من المتاح للإرجاع (' + Math.max(0, left) + ')');
+                }
+                const soldSerials = saleLines.filter(l => l.serial).map(l => String(l.serial));
+                const bad = items.find(i => i.serial && !soldSerials.includes(String(i.serial).trim()));
+                if (bad) return fail('السيريال ' + bad.serial + ' ليس من هذه الفاتورة');
+            }
             let total = 0, cost = 0;
+            const store = sale ? (sale.Store || B.ctx.store) : B.ctx.store;
             items.forEach(it => {
                 total += num(it.price) * num(it.qty);
+                const line = saleLines.find(l => String(l.code) === String(it.code) && l.cost !== undefined);
                 const p = byKey('Inventory', 'Code', it.code);
-                if (p) cost += num(p.Cost_Price) * num(it.qty);
-                B.stock(it.code, num(it.qty));
+                const unit = line ? num(line.cost) : (p ? num(p.Cost_Price) : 0);
+                it.cost = unit;
+                cost += unit * num(it.qty);
+                B.stock(it.code, num(it.qty), store);
                 if (it.serial) B.set('Serials', String(it.serial).trim(), { Serial: String(it.serial).trim(), Code: String(it.code), Status: 'Returned', Notes: 'مرتجع من ' + (d.invoiceId || '') });
             });
             total = round2(total);
@@ -442,7 +528,8 @@
             if (method === 'Cash') B.cash(-amount); else B.wallet(d.walletName, OUT, amount, 'مصروف: ' + d.description, 'expense');
             return { id };
         },
-        updateSettings(d, B) {
+        updateSettings(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
             if (!d.key) return fail('المفتاح مطلوب');
             B.set('Settings', d.key, { Key: d.key, Value: d.key === 'Shop_Cash' ? num(d.value) : d.value });
             return {};
@@ -552,7 +639,8 @@
             });
             return {};
         },
-        setConfig(d, B) {
+        setConfig(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
             if (!d.key) return fail('المفتاح مطلوب');
             B.set('Config', d.key, { Key: d.key, Value: d.value !== null && typeof d.value === 'object' ? JSON.stringify(d.value) : (d.value === undefined ? '' : d.value) }, false);
             return {};
@@ -664,7 +752,16 @@
                 ID: id, Date: date, Supplier_ID: s.ID, Supplier_Name: s.Name, Total: total, Paid: paid,
                 Payment_Type: d.paymentType === 'Credit' ? 'Credit' : 'Cash', Items: JSON.stringify(items), Note: d.note || ''
             }), false);
+            const qtyIn = {};
             items.forEach(it => {
+                const p = byKey('Inventory', 'Code', it.code);
+                if (p && num(it.cost) > 0) {
+                    const k = String(it.code), prevQty = num(p.Stock) + (qtyIn[k] || 0);
+                    const newCost = avgCost(Object.assign({}, p, { Stock: prevQty, Cost_Price: qtyIn[k] ? p.__avg : p.Cost_Price }), num(it.qty), num(it.cost));
+                    Object.defineProperty(p, '__avg', { value: newCost, writable: true, configurable: true });
+                    qtyIn[k] = (qtyIn[k] || 0) + num(it.qty);
+                    B.set('Inventory', it.code, { Cost_Price: newCost, Last_Cost: round2(it.cost) });
+                }
                 B.stock(it.code, num(it.qty));
                 if (it.serials && it.serials.length) addSerialRows(B, it.code, it.serials);
             });
@@ -715,6 +812,42 @@
     };
 
     /** Run a business operation. ctx: { user, store, uid, isAdmin }. */
+    // ------------------------------------------------------------------ sequential numbering
+    const NUMBER_AFTER = { processSale: { table: 'Sales', res: 'invoiceId' }, processReturn: { table: 'Returns', res: 'id' }, savePurchaseInvoice: { table: 'Purchases', res: 'id' } };
+    /** Give a document the next number of its series (transaction: gap-free, safe across devices). */
+    async function assignNumber(table, id) {
+        const cfg = NUMBERED[table];
+        const ref = db.collection(table).doc(docId(id));
+        return db.runTransaction(async tx => {
+            const doc = await tx.get(ref);
+            if (!doc.exists) return '';
+            const r = doc.data();
+            if (r.Doc_No) return r.Doc_No;
+            const year = String(r.Date || nowIso()).slice(0, 4);
+            const cref = db.collection('Counters').doc(cfg.prefix + '-' + year);
+            const c = await tx.get(cref);
+            const next = (c.exists ? num(c.data().Last) : 0) + 1;
+            const no = cfg.prefix + '-' + year + '-' + String(next).padStart(5, '0');
+            tx.set(cref, { Series: cfg.prefix, Year: year, Last: next });
+            tx.update(ref, { Doc_No: no });
+            return no;
+        });
+    }
+    let numbering = false;
+    /** Number documents saved offline (or before numbering existed), oldest first. */
+    async function numberPending() {
+        if (numbering || !navigator.onLine || !auth || !auth.currentUser) return;
+        numbering = true;
+        try {
+            for (const table of Object.keys(NUMBERED)) {
+                const key = NUMBERED[table].key;
+                const todo = cache[table].filter(r => !r.Doc_No && r[key]).sort((a, b) => String(a.Date).localeCompare(String(b.Date))).slice(0, 200);
+                for (const r of todo) await assignNumber(table, r._id ? decodeURIComponent(r._id) : r[key]);
+            }
+        } catch (e) { /* retried on the next sync */ }
+        finally { numbering = false; }
+    }
+
     async function call(action, data, ctx) {
         init();
         const fn = ACTIONS[action];
@@ -726,6 +859,8 @@
             if (res.success === false) return res;
             let queued = false;
             if (B.n) { B.audit(action, data); queued = await B.commit(); }
+            const nb = NUMBER_AFTER[action];
+            if (nb && !queued && res[nb.res]) { try { res.docNo = await assignNumber(nb.table, res[nb.res]); } catch (e) { /* numbered later */ } }
             return Object.assign(res, { success: true, queued });
         } catch (e) {
             return fail(errMsg(e));
