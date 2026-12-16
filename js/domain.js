@@ -1,0 +1,730 @@
+/* =====================================================================
+   Business logic of the screens. Writes go through callApi(action, data),
+   handled by the embedded server (js/server.js).
+   ===================================================================== */
+(function () {
+    const PAY_LABELS = { Cash: 'كاش', Wallet: 'محفظة', Credit: 'آجل', Installment: 'تقسيط' };
+    const PAY_BADGES = { Cash: 'badge-success', Wallet: 'badge-info', Credit: 'badge-danger', Installment: 'badge-warning' };
+    const IN_TYPES = ['وارد', 'إيداع', 'تحويل وارد'];
+    const OUT_TYPES = ['صادر', 'سحب', 'تحويل صادر'];
+    let invIndexCache = { v: -1, map: new Map() };
+
+    window.DomainMixin = {
+        PAY_LABELS,
+        forms: {},          // drafts for form views: { product: {...}, maintenance: {...}, ... }
+        formOrig: {},       // pristine copies to compute "dirty"
+        filterDate: { from: U.today(), to: U.today() },
+        dashPeriod: 'today',
+
+        // =================================================================
+        // Generic form helpers
+        // =================================================================
+        openForm(form, rec, draft, title) {
+            this.forms[form] = draft;
+            this.formOrig[form] = U.clone(draft);
+            this.pushEntry({ kind: 'form', form, key: rec ? this.recKey(form, rec) : null, title: title || null });
+        },
+        recKey(form, r) {
+            switch (form) {
+                case 'product': return r.Code;
+                case 'sale': return r.Invoice_ID || r.ID || ('i' + r._i);
+                case 'contract': return r.ID;
+                case 'supplier': return r.ID || r.Name;
+                case 'customer': return r.name;
+                case 'wallet': return r.name;
+                case 'purchase': return r.Invoice_ID || r.ID || ('i' + r._i);
+                default: return r.ID || ('i' + r._i);
+            }
+        },
+        isDirty(form) { return !!form && JSON.stringify(this.forms[form]) !== JSON.stringify(this.formOrig[form]); },
+        discardForm(form) { this.forms[form] = U.clone(this.formOrig[form]); },
+        formTitle(entry) {
+            if (entry.title) return entry.title;
+            const rec = this.formRecord(entry);
+            const f = this.forms[entry.form] || {};
+            switch (entry.form) {
+                case 'product': return entry.key ? (rec ? rec.Product_Name : entry.key) : 'جديد';
+                case 'sale': return 'فاتورة ' + entry.key;
+                case 'maintenance': return entry.key ? (rec ? (rec.Client_Name || '') + ' - ' + (rec.Phone_Type || '') : entry.key) : 'استلام جديد';
+                case 'contract': return entry.key ? 'عقد ' + entry.key : 'عقد جديد';
+                case 'customer': return entry.key;
+                case 'supplier': return rec ? rec.Name : entry.key;
+                case 'wallet': return entry.key;
+                case 'purchase': return entry.key ? 'فاتورة مشتريات ' + entry.key : 'فاتورة مشتريات جديدة';
+                default: return this.extFormTitle(entry) || f.title || '';
+            }
+        },
+        formRecord(entry) {
+            if (!entry || !entry.key) return null;
+            const k = entry.key;
+            const byKey = (arr, form) => (arr || []).find(r => this.recKey(form, r) == k);
+            switch (entry.form) {
+                case 'product': return this.invByCode(k);
+                case 'sale': return byKey(this.data.Sales, 'sale');
+                case 'maintenance': return byKey(this.data.Maintenance, 'maintenance');
+                case 'contract': return (this.data.Installments || []).find(c => c.ID == k);
+                case 'customer': return this.customers.find(c => c.name === k);
+                case 'supplier': return byKey(this.data.Suppliers, 'supplier');
+                case 'wallet': return this.dynamicWallets.find(w => w.name === k);
+                case 'purchase': return byKey(this.data.Purchases, 'purchase');
+            }
+            return this.extFormRecord(entry);
+        },
+        get cr() { return this.formRecord(this.current); },
+        /** After back/forward navigation make sure the draft matches the record shown. */
+        syncFormDraft() {
+            const e = this.current;
+            if (!e || e.kind !== 'form') return;
+            const f = this.forms[e.form];
+            if (f && f._key === e.key) return;
+            const rec = this.formRecord(e);
+            if (e.form === 'product') this.forms.product = this._productDraft(rec);
+            else if (e.form === 'maintenance' && !e.key) this.forms.maintenance = this._maintenanceDraft();
+            else if (e.form === 'contract' && !e.key) this.forms.contract = this._contractDraft();
+            else if (e.form === 'purchase' && !e.key) this.forms.purchase = this._purchaseDraft();
+            else this.forms[e.form] = { _key: e.key, tab: 'main' };
+            this.formOrig[e.form] = U.clone(this.forms[e.form]);
+        },
+
+        // =================================================================
+        // Inventory
+        // =================================================================
+        invByCode(code) {
+            if (invIndexCache.v !== this.dataVersion) {
+                const map = new Map();
+                (this.data.Inventory || []).forEach(i => map.set(String(i.Code), i));
+                invIndexCache = { v: this.dataVersion, map };
+            }
+            return invIndexCache.map.get(String(code));
+        },
+        isShort(item) { return U.num(item.Stock) <= U.num(item.Min_Stock || 1); },
+        get shortagesCount() { return (this.data.Inventory || []).filter(i => this.isShort(i)).length; },
+        get productCategories() {
+            return U.uniq(['صنف عام', 'هاتف جديد', 'هاتف مستعمل', ...(this.data.Inventory || []).map(i => i.Category).filter(Boolean)]);
+        },
+        _productDraft(rec, category) {
+            const d = rec ? { ...rec } : { Category: category || 'صنف عام', Code: '', Product_Name: '', Cost_Price: '', Selling_Price: '', Stock: 1, Min_Stock: 1 };
+            d._key = rec ? rec.Code : null;
+            d._editing = !!rec;
+            const x = rec ? this.productExtra(rec.Code) : null;
+            d.Warranty_Months = x ? U.num(x.Warranty_Months) : 0;
+            d.Track_Serial = x ? /^(true|1|yes)$/i.test(String(x.Track_Serial)) : false;
+            return d;
+        },
+        openProduct(rec) { this.openForm('product', rec, this._productDraft(rec)); },
+        newProduct(category) {
+            if (!this.isAdmin) return;
+            this.openForm('product', null, this._productDraft(null, category));
+        },
+        checkExistingProduct() {
+            const f = this.forms.product;
+            if (!f || f._editing || !f.Code) return;
+            const existing = this.invByCode(f.Code);
+            if (existing) {
+                this.forms.product = this._productDraft(existing);
+                this.formOrig.product = U.clone(this.forms.product);
+                this.current.key = existing.Code;
+                this.showToast('تم جلب بيانات المنتج الموجود مسبقاً للتعديل', 'warning');
+            }
+        },
+        async saveProduct() {
+            const f = this.forms.product;
+            if (!f.Code || !f.Product_Name || f.Selling_Price === '' || f.Selling_Price == null) return this.showToast('الكود والاسم وسعر البيع حقول إلزامية', 'error');
+            const ok = await this.apiWrite('saveProduct', f, f._editing ? 'تم تحديث بيانات المنتج' : 'تم إضافة المنتج بنجاح', 'فشل في حفظ بيانات المنتج');
+            if (ok) { this.formOrig.product = U.clone(f); this.goBack(); }
+        },
+        productStats(code) {
+            let qty = 0, revenue = 0, profit = 0; const lines = [];
+            const item = this.invByCode(code);
+            const cost = item ? U.num(item.Cost_Price) : 0;
+            (this.data.Sales || []).forEach(s => {
+                this.saleItems(s).forEach(it => {
+                    if (String(it.code) === String(code)) {
+                        qty += U.num(it.qty); revenue += U.num(it.price) * U.num(it.qty);
+                        profit += (U.num(it.price) - cost) * U.num(it.qty);
+                        lines.push({ date: s.Date, qty: it.qty, price: it.price, customer: s.Customer || 'عميل نقدي', user: s.User || s.auditUser || '', sale: s });
+                    }
+                });
+            });
+            (this.data.Purchases || []).forEach(p => {
+                U.parseJSON(p.Items || p.Items_JSON, []).forEach(it => {
+                    if (String(it.code) === String(code)) lines.push({ date: p.Date, qty: it.qty, price: it.cost, purchase: true, customer: this.supplierName(p), user: p.User || '' });
+                });
+            });
+            lines.sort((a, b) => new Date(b.date) - new Date(a.date));
+            return { qty, revenue, profit, lines: lines.slice(0, 30) };
+        },
+        get inventoryValuation() {
+            const cats = {};
+            (this.data.Inventory || []).forEach(i => {
+                const c = i.Category || 'غير مصنف';
+                const x = cats[c] = cats[c] || { name: c, count: 0, qty: 0, cost: 0, sale: 0, short: 0 };
+                x.count++; x.qty += U.num(i.Stock);
+                x.cost += U.num(i.Stock) * U.num(i.Cost_Price); x.sale += U.num(i.Stock) * U.num(i.Selling_Price);
+                if (this.isShort(i)) x.short++;
+            });
+            const rows = Object.values(cats).sort((a, b) => b.cost - a.cost);
+            const tot = rows.reduce((t, r) => ({ count: t.count + r.count, qty: t.qty + r.qty, cost: t.cost + r.cost, sale: t.sale + r.sale, short: t.short + r.short }), { count: 0, qty: 0, cost: 0, sale: 0, short: 0 });
+            return { rows, tot };
+        },
+
+        // =================================================================
+        // Sales
+        // =================================================================
+        saleItems(s) { return U.parseJSON(s && s.Items_JSON, []) || []; },
+        salePaid(s) { return U.num(s.Paid !== undefined && s.Paid !== '' ? s.Paid : s.Total); },
+        saleDue(s) { return (s.Payment_Type === 'Credit') ? Math.max(0, U.num(s.Total) - this.salePaid(s)) : 0; },
+        saleRef(s) { return s.Invoice_ID || s.ID || ('#' + (s._i + 1)); },
+        payBadge(t) { return { text: PAY_LABELS[t] || t || '—', cls: PAY_BADGES[t] || '' }; },
+        get todaySalesInvoices() { const t = U.today(); return (this.data.Sales || []).filter(s => U.toDayKey(s.Date) === t).reverse(); },
+        openSale(s) { this.openForm('sale', s, { _key: this.recKey('sale', s), tab: 'lines' }); },
+        saleCost(s) {
+            return U.sum(this.saleItems(s), it => { const inv = this.invByCode(it.code); return (inv ? U.num(inv.Cost_Price) : 0) * U.num(it.qty); });
+        },
+        printPage() { window.print(); },
+
+        // =================================================================
+        // POS
+        // =================================================================
+        cart: [],
+        pos: { category: 'all', search: '', selected: -1, mode: 'qty', buffer: '', screen: 'products', mobileView: 'products', lastOrder: null, exchangeCredit: 0 },
+        checkout: { customer: '', type: 'Cash', paid: '', walletName: '', updateCashOrWallet: true, months: 1, downpaymentType: 'Cash', interestRate: 0, installmentDurationType: 'Monthly', previewInstAmount: 0 },
+        openPos(replace = false) { this.pos.screen = 'products'; this._pushNav({ screen: 'pos', app: 'pos', stack: [] }, replace); },
+        get posCategories() { return U.uniq((this.data.Inventory || []).map(i => i.Category || 'صنف عام')); },
+        get filteredInventoryPOS() {
+            const q = U.norm(this.pos.search.trim());
+            return (this.data.Inventory || []).filter(item => {
+                const matchSearch = !q || U.norm(item.Product_Name).includes(q) || String(item.Code || '').includes(this.pos.search.trim());
+                const matchCat = this.pos.category === 'all' || (item.Category || 'صنف عام') === this.pos.category;
+                return matchSearch && matchCat;
+            }).slice(0, 300);
+        },
+        get cartTotal() { return this.cart.reduce((sum, item) => sum + (U.num(item.price) * U.num(item.qty)), 0); },
+        get cartCount() { return this.cart.reduce((s, i) => s + U.num(i.qty), 0); },
+        addToCart(item) {
+            const avail = this.availableQty(item);
+            if (avail <= 0) return this.showToast(U.num(item.Stock) > 0 ? 'المنتج غير متوفر في فرع ' + this.currentStore : 'عذراً، هذا المنتج غير متوفر حالياً بالمخزون', 'error');
+            const inCart = U.sum(this.cart.filter(c => c.code === item.Code), c => c.qty);
+            if (inCart >= avail) return this.showToast('الكمية المطلوبة تتجاوز المخزون المتاح', 'warning');
+            const tracked = this.isTracked(item);
+            const idx = tracked ? -1 : this.cart.findIndex(c => c.code === item.Code);
+            if (idx >= 0) {
+                this.cart[idx].qty++;
+                this.pos.selected = idx;
+            } else {
+                const line = { code: item.Code, name: item.Product_Name, price: item.Selling_Price, qty: 1, max: avail };
+                if (tracked) { line.tracked = true; line.serial = ''; line.warrantyMonths = this.warrantyMonths(item.Code); }
+                this.cart.push(line);
+                this.pos.selected = this.cart.length - 1;
+                if (tracked) this.$nextTick(() => this.openSerialPicker(this.cart.length - 1));
+            }
+            this.pos.buffer = '';
+        },
+        posScan(code) {
+            const item = this.invByCode(code);
+            if (item) this.addToCart(item); else { this.pos.search = code; this.showToast('لم يتم العثور على منتج بهذا الكود', 'warning'); }
+        },
+        posSearchEnter() {
+            const s = this.pos.search.trim(); if (!s) return;
+            const exact = this.invByCode(s);
+            if (exact) { this.addToCart(exact); this.pos.search = ''; }
+            else if (this.filteredInventoryPOS.length === 1) { this.addToCart(this.filteredInventoryPOS[0]); this.pos.search = ''; }
+        },
+        selectLine(i) { this.pos.selected = i; this.pos.buffer = ''; },
+        setNumMode(m) { this.pos.mode = m; this.pos.buffer = ''; },
+        numpad(key) {
+            const line = this.cart[this.pos.selected];
+            if (!line) return;
+            if (key === 'back') {
+                if (!this.pos.buffer) {
+                    if (this.pos.mode === 'qty') { this.cart.splice(this.pos.selected, 1); this.pos.selected = Math.min(this.pos.selected, this.cart.length - 1); return; }
+                    this.pos.buffer = String(line.price);
+                }
+                this.pos.buffer = this.pos.buffer.slice(0, -1);
+            } else if (key === '+/-') {
+                return;
+            } else {
+                if (key === '.' && this.pos.buffer.includes('.')) return;
+                this.pos.buffer += key;
+            }
+            const v = this.pos.buffer === '' ? 0 : Number(this.pos.buffer);
+            if (this.pos.mode === 'qty') {
+                if (line.tracked && v > 1) { this.pos.buffer = '1'; line.qty = 1; return this.showToast('الأجهزة ذات الرقم التسلسلي تُضاف كل جهاز في سطر', 'warning'); }
+                if (v > U.num(line.max)) { this.showToast('الكمية تتجاوز المخزون المتاح (' + line.max + ')', 'warning'); this.pos.buffer = String(line.max); line.qty = U.num(line.max); return; }
+                line.qty = v;
+            } else line.price = v;
+        },
+        removeLine(i) { this.cart.splice(i, 1); this.pos.selected = Math.min(this.pos.selected, this.cart.length - 1); },
+        clearCart() { if (this.cart.length) this.showConfirm('إلغاء الطلب الحالي وتفريغ السلة؟', () => { this.cart = []; this.pos.selected = -1; this.pos.exchangeCredit = 0; }); },
+        openCheckoutModal() {
+            this.cart = this.cart.filter(l => U.num(l.qty) > 0);
+            if (!this.cart.length) return;
+            this.checkout = { customer: this.checkout.customer || '', type: 'Cash', paid: this.cartTotal, walletName: '', updateCashOrWallet: true, months: 1, downpaymentType: 'Cash', interestRate: 0, installmentDurationType: 'Monthly', previewInstAmount: 0 };
+            this.pos.screen = 'payment';
+        },
+        setPayType(t) {
+            this.checkout.type = t;
+            if (t === 'Cash' || t === 'Wallet') this.checkout.paid = this.cartTotal;
+            if (t === 'Credit' || t === 'Installment') this.checkout.paid = 0;
+            this.checkout.previewInstAmount = 0;
+        },
+        get customerNames() {
+            return U.uniq([
+                ...(this.data.Customers || []).map(c => c.Name || c.Customer_Name || c.Customer).filter(Boolean),
+                ...(this.data.Sales || []).map(s => s.Customer),
+                ...(this.data.Installments || []).map(i => i.Customer)
+            ].filter(c => c && c !== 'عميل نقدي'));
+        },
+        get instPreview() {
+            const principal = this.cartTotal - U.num(this.checkout.paid);
+            const total = principal * (1 + U.num(this.checkout.interestRate) / 100);
+            const n = Math.max(1, U.num(this.checkout.months));
+            return { principal, total, each: total / n };
+        },
+        previewInstallment() {
+            if (this.instPreview.principal <= 0) return this.showToast('مبلغ التقسيط يجب أن يكون أكبر من الصفر', 'error');
+            this.checkout.previewInstAmount = this.instPreview.each;
+        },
+        async confirmSale() {
+            if (this.cart.length === 0) return;
+            const c = this.checkout;
+            if ((c.type === 'Installment' || c.type === 'Credit') && !c.customer) return this.showToast('اسم العميل إلزامي في حالة البيع الآجل أو التقسيط', 'error');
+            if ((c.type === 'Wallet' || (c.type === 'Installment' && U.num(c.paid) > 0 && c.downpaymentType === 'Wallet')) && !c.walletName) return this.showToast('يرجى تحديد المحفظة الإلكترونية المستلمة', 'error');
+            const missing = this.cart.find(l => l.tracked && !l.serial);
+            if (missing) return this.showToast('أدخل رقم IMEI / السيريال للجهاز: ' + missing.name, 'error');
+            if (c.type === 'Installment') c.previewInstAmount = this.instPreview.each;
+            if ((c.type === 'Credit' || c.type === 'Installment') && !this._creditOk) {
+                const limit = this.creditLimit(c.customer);
+                const cust = this.customers.find(x => x.name === c.customer);
+                const newDebt = (cust ? cust.debt : 0) + (this.cartTotal - U.num(c.paid));
+                if (limit > 0 && newDebt > limit) {
+                    const msg = 'مديونية العميل ستصبح ' + U.money(newDebt) + ' وتتجاوز حد الائتمان ' + U.money(limit);
+                    if (!this.isAdmin) return this.showToast(msg + ' — يلزم موافقة المدير', 'error');
+                    return this.showConfirm(msg + '. اعتماد البيع رغم ذلك؟', () => { this._creditOk = true; this.confirmSale().finally(() => { this._creditOk = false; }); });
+                }
+            }
+            const payload = { items: this.cart.map(l => { const o = { code: l.code, name: l.name, price: l.price, qty: l.qty, max: l.max }; if (l.tracked) { o.serial = l.serial; o.warrantyMonths = l.warrantyMonths; } return o; }), total: this.cartTotal, checkoutDetails: c };
+            const res = await this.callApi('processSale', payload);
+            if (res && res.success) {
+                this.pos.lastOrder = { lines: U.clone(this.cart), total: this.cartTotal, checkout: U.clone(c), date: new Date().toISOString(), ref: res.invoiceId || res.id || '', offline: !!res.queued, exchangeCredit: U.num(this.pos.exchangeCredit) };
+                this.cart = []; this.pos.selected = -1; this.pos.exchangeCredit = 0;
+                this.checkout.customer = '';
+                this.pos.screen = 'receipt';
+                { this.showToast('تم اعتماد الفاتورة بنجاح'); this.fetchData(); }
+            } else this.showToast((res && res.error) || 'حدث خطأ غير متوقع أثناء إتمام العملية', 'error');
+        },
+        newOrder() { this.pos.screen = 'products'; this.pos.mobileView = 'products'; this.pos.lastOrder = null; },
+
+        // =================================================================
+        // Maintenance
+        // =================================================================
+        _maintenanceDraft() { return { _key: null, Client_Name: '', Phone_Number: '', Phone_Type: '', Issue: '', Expected_Cost: '' }; },
+        openMaintenance(r) { this.openForm('maintenance', r, { _key: this.recKey('maintenance', r) }); },
+        newMaintenance() { this.openForm('maintenance', null, this._maintenanceDraft()); },
+        maintStatus(r) { return r.Status || r.status || 'تم الاستلام'; },
+        maintBadge(r) {
+            const s = this.maintStatus(r);
+            const cls = /تسليم|سلم|Delivered|Done/i.test(s) ? 'badge-success' : /جاهز|Ready/i.test(s) ? 'badge-info' : /إصلاح|جاري|Progress/i.test(s) ? 'badge-warning' : /ملغ|رفض|Cancel/i.test(s) ? 'badge-danger' : 'badge-brand';
+            return { text: s, cls };
+        },
+        async saveNewMaintenance() {
+            const f = this.forms.maintenance;
+            if (!f.Client_Name || !f.Phone_Type || !f.Issue) return this.showToast('اسم العميل والموديل ووصف العطل حقول إلزامية', 'error');
+            const ok = await this.apiWrite('saveMaintenance', f, 'تم استلام الجهاز بنجاح وفتح كارت صيانة', 'خطأ أثناء الحفظ');
+            if (ok) { this.formOrig.maintenance = U.clone(f); this.goBack(); }
+        },
+
+        // =================================================================
+        // Expenses / cash drawer
+        // =================================================================
+        expenseForm: { description: '', amount: '', paymentMethod: 'Cash', walletName: '' },
+        cashForm: { value: '' },
+        openAddExpenseModal() { this.expenseForm = { description: '', amount: '', paymentMethod: 'Cash', walletName: '' }; this.openDialog('expense'); },
+        async submitExpense() {
+            const f = this.expenseForm;
+            if (!f.description || !f.amount) return this.showToast('أدخل البيان والمبلغ', 'error');
+            if (f.paymentMethod === 'Wallet' && !f.walletName) return this.showToast('يرجى اختيار المحفظة المراد الخصم منها', 'error');
+            const res = await this.callApi('addExpense', f);
+            if (res && res.success) {
+                this.closeDialog();
+                { this.showToast('تم تسجيل المصروف بنجاح'); this.fetchData(); }
+            } else this.showToast((res && res.error) || 'حدث خطأ في التسجيل', 'error');
+        },
+        expDesc(e) { return e.Description || e.description || e.Item || e.Notes || e.Name || '—'; },
+        expMethod(e) { return e.Payment_Method || e.paymentMethod || e.Method || 'Cash'; },
+        openCashAdjust() { this.cashForm = { value: this.shopCash }; this.openDialog('cash'); },
+        async updateShopCash() {
+            const v = this.cashForm.value;
+            if (v === '' || isNaN(v)) return this.showToast('أدخل رقماً صحيحاً', 'error');
+            const res = await this.callApi('updateSettings', { key: 'Shop_Cash', value: Number(v) });
+            if (res && res.success) {
+                this.shopCash = Number(v);
+                this.closeDialog();
+                this.showToast('تم تسوية رصيد الدرج بنجاح');
+            } else this.showToast((res && res.error) || 'تعذر تحديث الرصيد', 'error');
+        },
+
+        // =================================================================
+        // Wallets
+        // =================================================================
+        wTxForm: { type: 'وارد', wallet: '', amount: '', profit: '', notes: '', fromCash: false },
+        get dynamicWallets() {
+            const names = new Set();
+            (this.data.Wallets || []).forEach(w => { if (w.Wallet_Name) names.add(w.Wallet_Name); if (w.Name) names.add(w.Name); });
+            return Array.from(names).map(name => {
+                const txs = (this.data.Wallets || []).filter(w => w.Wallet_Name === name || w.Name === name);
+                const balance = U.sum(txs, w => IN_TYPES.includes(w.Type) ? U.num(w.Amount) : OUT_TYPES.includes(w.Type) ? -U.num(w.Amount) : 0);
+                const profit = U.sum(txs, w => w.Profit_Margin || w.profit);
+                const t = U.today();
+                const todayCount = txs.filter(w => U.toDayKey(w.Date) === t).length;
+                return { name, limit: 50000, balance, profit, count: txs.length, todayCount };
+            });
+        },
+        calcWallet(name) { const w = this.dynamicWallets.find(x => x.name === name); return { balance: w ? w.balance : 0 }; },
+        getTotalWalletBalance() { return U.sum(this.dynamicWallets, w => w.balance); },
+        walletTxSign(w) { return IN_TYPES.includes(w.Type) ? 1 : OUT_TYPES.includes(w.Type) ? -1 : 0; },
+        openWalletTxModal(type, wallet = '') {
+            this.wTxForm = { type, wallet, amount: '', profit: '', notes: '', fromCash: false };
+            this.openDialog('walletTx');
+        },
+        openWallet(w) { this.openForm('wallet', w, { _key: w.name }); },
+        async submitWalletTx() {
+            const f = this.wTxForm;
+            if (!f.wallet || !f.amount) return this.showToast('اختر المحفظة وأدخل المبلغ', 'error');
+            const res = await this.callApi('walletTransaction', f);
+            if (res && res.success) {
+                this.closeDialog();
+                { this.showToast('تم حفظ حركة المحفظة بنجاح'); this.fetchData(); }
+            } else this.showToast((res && res.error) || 'خطأ في معالجة العملية', 'error');
+        },
+
+        // =================================================================
+        // Installments
+        // =================================================================
+        payInstForm: { amount: '', method: 'Cash', walletName: '' },
+        activeInstDetails: {},
+        penaltyForm: { amount: '' },
+        generateInstallmentSchedule(contract) {
+            const t = U.today();
+            return (U.parseJSON(contract && contract.Schedule, []) || []).map((s, i) => ({ ...s, index: i + 1, isLate: s.status !== 'Paid' && s.dueDate < t, isToday: s.status !== 'Paid' && s.dueDate === t }));
+        },
+        hasLateInstallment(contract) { return this.generateInstallmentSchedule(contract).some(s => s.isLate); },
+        contractRemaining(c) { return U.num(c.Total) - U.num(c.Paid); },
+        contractState(c) {
+            if (this.contractRemaining(c) <= 0) return { text: 'مسدد', cls: 'badge-success', key: 'done' };
+            if (this.hasLateInstallment(c)) return { text: 'متأخر', cls: 'badge-danger', key: 'late' };
+            return { text: 'جاري', cls: 'badge-info', key: 'running' };
+        },
+        nextDue(c) { return this.generateInstallmentSchedule(c).find(s => s.status !== 'Paid') || null; },
+        customerPhone(name) {
+            const c = (this.data.Customers || []).find(x => (x.Name || x.Customer_Name || x.Customer) === name && (x.Phone || x.Phone_Number));
+            if (c) return c.Phone || c.Phone_Number;
+            const i = (this.data.Installments || []).find(x => x.Customer === name && x.Phone);
+            if (i) return i.Phone;
+            const s = (this.data.Sales || []).find(x => x.Customer === name && (x.Phone || x.Customer_Phone));
+            return s ? (s.Phone || s.Customer_Phone) : '';
+        },
+        get allInstallmentsList() {
+            const list = [];
+            (this.data.Installments || []).forEach(contract => {
+                const sched = this.generateInstallmentSchedule(contract);
+                const phone = contract.Phone || this.customerPhone(contract.Customer);
+                sched.forEach(s => list.push({
+                    _k: contract.ID + '-' + s.index,
+                    contractId: contract.ID, contract,
+                    customer: contract.Customer, phone: phone || '',
+                    invoiceId: contract.Invoice_ID || contract.ID,
+                    dueDate: s.dueDate, amount: U.num(s.amount), status: s.status,
+                    isLate: s.isLate, isToday: s.isToday,
+                    schedIndex: s.index, totalCount: sched.length
+                }));
+            });
+            return list;
+        },
+        instLineState(l) {
+            if (l.status === 'Paid') return { text: 'مدفوع', cls: 'badge-success' };
+            if (l.isLate) return { text: 'متأخر', cls: 'badge-danger' };
+            if (l.isToday) return { text: 'مستحق اليوم', cls: 'badge-warning' };
+            return { text: 'قادم', cls: 'badge-info' };
+        },
+        get dueTodayCount() { return this.allInstallmentsList.filter(i => i.isToday || i.isLate).length; },
+        getRemainingInstallmentsTotal() { return U.sum(this.data.Installments || [], c => this.contractRemaining(c)); },
+        openContract(c) { this.openForm('contract', c, { _key: c.ID, tab: 'schedule' }); },
+        openCollect(contract, amount) {
+            this.activeInstDetails = contract;
+            const next = this.nextDue(contract);
+            this.payInstForm = { amount: amount != null ? amount : (next ? next.amount : ''), method: 'Cash', walletName: '' };
+            this.openDialog('payInst');
+        },
+        async payInstallment() {
+            const f = this.payInstForm;
+            if (!f.amount) return this.showToast('أدخل مبلغ الدفعة', 'error');
+            if (f.method === 'Wallet' && !f.walletName) return this.showToast('اختر المحفظة المستلمة', 'error');
+            const res = await this.callApi('payInstallment', { id: this.activeInstDetails.ID, ...f });
+            if (res && res.success) {
+                this.closeDialog();
+                { this.showToast('تم سداد الدفعة بنجاح'); this.fetchData(); }
+            } else this.showToast((res && res.error) || 'خطأ في تسجيل الدفعة', 'error');
+        },
+        openPenalty(contract) { this.activeInstDetails = contract; this.penaltyForm = { amount: '' }; this.openDialog('penalty'); },
+        async addPenalty() {
+            const a = this.penaltyForm.amount;
+            if (!a || isNaN(a)) return this.showToast('أدخل مبلغ الغرامة', 'error');
+            const res = await this.callApi('addInstallmentPenalty', { id: this.activeInstDetails.ID, amount: a });
+            if (res && res.success) {
+                this.closeDialog();
+                { this.showToast('تمت إضافة غرامة التأخير بنجاح'); this.fetchData(); }
+            } else this.showToast((res && res.error) || 'تعذر إضافة الغرامة', 'error');
+        },
+        _contractDraft() { return { _key: null, customer: '', invoiceId: '', total: '', deposit: '', months: 1, startDate: U.today() }; },
+        newContract() { this.openForm('contract', null, this._contractDraft()); },
+        get contractSchedulePreview() {
+            const f = this.forms.contract; if (!f || f._key) return [];
+            const n = Math.max(1, Math.min(120, U.num(f.months)));
+            const each = (U.num(f.total) - U.num(f.deposit)) / n;
+            return Array.from({ length: n }).map((_, i) => {
+                const d = new Date((f.startDate || U.today()) + 'T00:00:00'); d.setMonth(d.getMonth() + i);
+                return { dueDate: U.dayKey(d), amount: each, status: 'Pending' };
+            });
+        },
+        async saveNewContract() {
+            const f = this.forms.contract;
+            if (!f.customer || !f.total) return this.showToast('أكمل البيانات الإلزامية', 'error');
+            if (U.num(f.total) - U.num(f.deposit) <= 0) return this.showToast('المتبقي للتقسيط يجب أن يكون أكبر من صفر', 'error');
+            const payload = { ...f, schedule: JSON.stringify(this.contractSchedulePreview) };
+            const ok = await this.apiWrite('saveNewInstallmentContract', payload, 'تم إنشاء عقد التقسيط بنجاح', 'حدث خطأ أثناء حفظ العقد');
+            if (ok) { this.formOrig.contract = U.clone(f); this.goBack(); }
+        },
+
+        // =================================================================
+        // Customers (CRM)
+        // =================================================================
+        get customers() {
+            const map = new Map();
+            const get = (name) => {
+                if (!map.has(name)) map.set(name, { name, phone: '', total: 0, paid: 0, debt: 0, invoices: 0, contracts: 0, lastDate: '', firstDate: '' });
+                return map.get(name);
+            };
+            (this.data.Customers || []).forEach(c => { const n = c.Name || c.Customer_Name || c.Customer; if (n) { const x = get(n); x.phone = c.Phone || c.Phone_Number || x.phone; } });
+            (this.data.Sales || []).forEach(s => {
+                if (!s.Customer || s.Customer === 'عميل نقدي') return;
+                const x = get(s.Customer);
+                x.total += U.num(s.Total); x.paid += this.salePaid(s); x.debt += this.saleDue(s); x.invoices++;
+                const k = U.toDayKey(s.Date);
+                if (k && (!x.lastDate || k > x.lastDate)) x.lastDate = k;
+                if (k && (!x.firstDate || k < x.firstDate)) x.firstDate = k;
+                if (!x.phone && (s.Phone || s.Customer_Phone)) x.phone = s.Phone || s.Customer_Phone;
+            });
+            (this.data.Installments || []).forEach(i => {
+                if (!i.Customer) return;
+                const x = get(i.Customer);
+                x.total += U.num(i.Total); x.paid += U.num(i.Paid); x.debt += this.contractRemaining(i); x.contracts++;
+                if (!x.phone && i.Phone) x.phone = i.Phone;
+            });
+            (this.data.Returns || []).forEach(r => {
+                if (!r.Customer || r.Customer === 'عميل نقدي' || !map.has(r.Customer)) return;
+                const x = map.get(r.Customer);
+                x.total -= U.num(r.Total);
+                if (r.Refund_Method === 'Debt') x.debt = Math.max(0, x.debt - U.num(r.Total));
+            });
+            map.forEach(x => { x.limit = this.creditLimit(x.name); x.overLimit = x.limit > 0 && x.debt > x.limit; });
+            return Array.from(map.values());
+        },
+        get totalCustomerDebt() { return U.sum(this.customers, c => c.debt); },
+        openCustomer(c) { this.openForm('customer', c, { _key: c.name, tab: 'sales' }); },
+        getCustomerHistory(name) { return (this.data.Sales || []).filter(s => s.Customer === name).reverse(); },
+        getCustomerInstallments(name) { return (this.data.Installments || []).filter(i => i.Customer === name).reverse(); },
+
+        // =================================================================
+        // Purchases & suppliers
+        // =================================================================
+        supplierName(p) {
+            if (p.Supplier_Name) return p.Supplier_Name;
+            const s = (this.data.Suppliers || []).find(x => x.ID == p.Supplier_ID);
+            return s ? s.Name : (p.Supplier_ID || '—');
+        },
+        supplierPurchases(sup) { return (this.data.Purchases || []).filter(p => p.Supplier_ID == sup.ID || p.Supplier_Name == sup.Name).reverse(); },
+        supplierLedger(sup) {
+            if (!sup) return [];
+            const tx = [];
+            (this.data.Purchases || []).filter(p => p.Supplier_ID == sup.ID || p.Supplier_Name == sup.Name).forEach(p => {
+                const debtAdded = U.num(p.Total) - U.num(p.Paid !== undefined && p.Paid !== '' ? p.Paid : p.Total);
+                if (p.Payment_Type === 'Credit' || debtAdded > 0) tx.push({ date: p.Date, type: 'فاتورة مشتريات آجل', ref: p.Invoice_ID || p.ID, amount: debtAdded, isDebt: true });
+            });
+            (this.data.SupplierPayments || []).filter(pay => pay.Supplier_ID == sup.ID || pay.Supplier_Name == sup.Name).forEach(pay => {
+                tx.push({ date: pay.Date, type: 'سداد دفعة نقدية', ref: pay.ID, amount: U.num(pay.Amount), isDebt: false });
+            });
+            tx.sort((a, b) => new Date(a.date) - new Date(b.date));
+            let bal = 0; tx.forEach(t => { bal += t.isDebt ? t.amount : -t.amount; t.balance = bal; });
+            return tx.reverse();
+        },
+        openSupplier(s) { this.openForm('supplier', s, { _key: this.recKey('supplier', s), tab: 'ledger' }); },
+        openPurchase(p) { this.openForm('purchase', p, { _key: this.recKey('purchase', p) }); },
+        _purchaseDraft(supplierId) { return { _key: null, supplierId: supplierId || '', date: U.today(), items: [], paymentType: 'Cash', paidAmount: 0, note: '', search: '' }; },
+        newPurchase(supplierId) { this.openForm('purchase', null, this._purchaseDraft(supplierId)); },
+        get purFiltered() {
+            const f = this.forms.purchase; if (!f || !f.search) return [];
+            const t = U.norm(f.search);
+            return (this.data.Inventory || []).filter(i => U.norm(i.Product_Name).includes(t) || String(i.Code || '').includes(f.search)).slice(0, 8);
+        },
+        get purTotal() { const f = this.forms.purchase; return f ? U.sum(f.items, i => U.num(i.cost) * U.num(i.qty)) : 0; },
+        get purRemaining() { const f = this.forms.purchase; return !f || f.paymentType === 'Cash' ? 0 : Math.max(0, this.purTotal - U.num(f.paidAmount)); },
+        addPurItem(product) {
+            const f = this.forms.purchase;
+            const ex = f.items.find(i => i.code === product.Code);
+            if (ex) ex.qty++;
+            else f.items.push({ code: product.Code, name: product.Product_Name, cost: U.num(product.Cost_Price), qty: 1 });
+            f.search = '';
+        },
+        purScan(code) {
+            const p = this.invByCode(code);
+            if (p) this.addPurItem(p); else { this.forms.purchase.search = code; this.showToast('المنتج غير مسجل بالمخزون', 'warning'); }
+        },
+        async savePurchase() {
+            const f = this.forms.purchase;
+            if (!f.supplierId) return this.showToast('يرجى تحديد المورد أولاً', 'error');
+            if (!f.items.length) return this.showToast('يجب إضافة صنف واحد على الأقل', 'error');
+            if (f.paymentType === 'Credit' && U.num(f.paidAmount) >= this.purTotal) return this.showToast('المبلغ المدفوع يجب أن يكون أقل من الإجمالي في الشراء الآجل', 'warning');
+            const payload = {
+                supplierId: f.supplierId, date: f.date, items: JSON.stringify(f.items), total: this.purTotal,
+                paymentType: f.paymentType, paid: f.paymentType === 'Cash' ? this.purTotal : U.num(f.paidAmount),
+                debt: this.purRemaining, note: f.note
+            };
+            const ok = await this.apiWrite('savePurchaseInvoice', payload, 'تم حفظ فاتورة المشتريات وتحديث المخزون', 'حدث خطأ أثناء حفظ الفاتورة');
+            if (ok) { this.formOrig.purchase = U.clone(f); this.goBack(); }
+        },
+
+        // =================================================================
+        // Accounting: unified cash journal derived from all tables
+        // =================================================================
+        get journal() {
+            const out = [];
+            (this.data.Sales || []).forEach(s => {
+                const paid = this.salePaid(s);
+                if (paid) out.push({ _k: 's' + s._i, date: s.Date, journal: 'المبيعات', label: 'فاتورة ' + this.saleRef(s) + ' - ' + (s.Customer || 'عميل نقدي'), method: s.Payment_Type === 'Wallet' ? 'محفظة' : 'نقدية', debit: paid, credit: 0, user: s.User || s.auditUser || '', src: { form: 'sale', rec: s } });
+            });
+            (this.data.Expenses || []).forEach(e => out.push({ _k: 'e' + e._i, date: e.Date, journal: 'المصروفات', label: this.expDesc(e), method: this.expMethod(e) === 'Wallet' ? 'محفظة' : 'نقدية', debit: 0, credit: U.num(e.Amount || e.amount), user: e.User || e.auditUser || '' }));
+            (this.data.Wallets || []).forEach(w => {
+                const sign = this.walletTxSign(w);
+                if (!sign || w.Source) return; // automatic movements are already counted by their sale / expense / return
+                out.push({ _k: 'w' + w._i, date: w.Date, journal: 'المحافظ', label: (w.Type || '') + ' - ' + (w.Wallet_Name || w.Name || '') + (w.Notes ? ' (' + w.Notes + ')' : ''), method: 'محفظة', debit: sign > 0 ? U.num(w.Amount) : 0, credit: sign < 0 ? U.num(w.Amount) : 0, user: w.User || '' });
+            });
+            (this.data.Purchases || []).forEach(p => {
+                const paid = U.num(p.Paid !== undefined && p.Paid !== '' ? p.Paid : p.Total);
+                if (paid) out.push({ _k: 'p' + p._i, date: p.Date, journal: 'المشتريات', label: 'مشتريات من ' + this.supplierName(p), method: 'نقدية', debit: 0, credit: paid, user: p.User || '', src: { form: 'purchase', rec: p } });
+            });
+            (this.data.Returns || []).forEach(r => {
+                if (r.Refund_Method === 'Debt') return;
+                out.push({ _k: 'r' + r._i, date: r.Date, journal: 'المرتجعات', label: 'مرتجع فاتورة ' + (r.Invoice_ID || '') + ' - ' + (r.Customer || 'عميل نقدي'), method: r.Refund_Method === 'Wallet' ? 'محفظة' : 'نقدية', debit: 0, credit: U.num(r.Total), user: r.User || '', Store: r.Store, src: { form: 'return', rec: r } });
+            });
+            (this.data.SupplierPayments || []).forEach(p => out.push({ _k: 'sp' + p._i, date: p.Date, journal: 'المشتريات', label: 'سداد مورد - ' + (p.Supplier_Name || p.Supplier_ID || ''), method: p.Method === 'Wallet' ? 'محفظة' : 'نقدية', debit: 0, credit: U.num(p.Amount), user: p.User || '', Store: p.Store }));
+            (this.data.InstPayments || []).forEach(p => out.push({ _k: 'ip' + p._i, date: p.Date, journal: 'الأقساط', label: 'تحصيل قسط - عقد ' + (p.Contract_ID || '') + ' - ' + (p.Customer || ''), method: p.Method === 'Wallet' ? 'محفظة' : 'نقدية', debit: U.num(p.Amount), credit: 0, user: p.User || '', Store: p.Store }));
+            return out;
+        },
+        openJournal(j) { if (j.src) this.openForm(j.src.form, j.src.rec, { _key: this.recKey(j.src.form, j.src.rec), tab: 'lines' }); },
+
+        // =================================================================
+        // Dashboard
+        // =================================================================
+        setDashPeriod(p) {
+            this.dashPeriod = p;
+            if (p === 'today') this.filterDate = { from: U.today(), to: U.today() };
+            if (p === 'week') this.filterDate = { from: U.weekStart(), to: U.weekEnd() };
+            if (p === 'month') this.filterDate = { from: U.monthStart(), to: U.monthEnd() };
+        },
+        get dash() {
+            const { from, to } = this.filterDate;
+            let sales = 0, profit = 0, invoices = 0, walletProfit = 0, expenses = 0, returns = 0;
+            this.returnsInRange(from, to).forEach(r => { returns += U.num(r.Total); sales -= U.num(r.Total); profit -= U.num(r.Total) - U.num(r.Cost); });
+            (this.data.Sales || []).forEach(s => {
+                if (!U.inRange(s.Date, from, to) || !this.inBranch(s)) return;
+                invoices++; sales += U.num(s.Total);
+                this.saleItems(s).forEach(it => { const inv = this.invByCode(it.code); profit += (U.num(it.price) - (inv ? U.num(inv.Cost_Price) : 0)) * U.num(it.qty); });
+            });
+            (this.data.Wallets || []).forEach(w => { if (U.inRange(w.Date, from, to) && this.inBranch(w)) walletProfit += U.num(w.Profit_Margin || w.profit); });
+            (this.data.Expenses || []).forEach(e => { if (U.inRange(e.Date, from, to) && this.inBranch(e)) expenses += U.num(e.Amount); });
+            return { sales, profit: profit + walletProfit, walletProfit, invoices, expenses, returns };
+        },
+        getLast7DaysSales() {
+            const days = []; let max = 0;
+            for (let i = 6; i >= 0; i--) {
+                const k = U.addDays(U.today(), -i);
+                const total = U.sum((this.data.Sales || []).filter(s => U.toDayKey(s.Date) === k), s => s.Total);
+                max = Math.max(max, total);
+                days.push({ label: k.slice(8, 10) + '/' + k.slice(5, 7), total, percent: 0 });
+            }
+            days.forEach(d => { d.percent = max === 0 ? 0 : (d.total / max) * 100; });
+            return days;
+        },
+        getRecentActivityFeed() {
+            const feed = [];
+            (this.data.Sales || []).slice(-6).forEach(s => feed.push({ date: s.Date, title: 'فاتورة مبيعات - ' + (s.Customer || 'عميل نقدي'), user: s.User || 'مدير النظام', amount: '+' + U.money(s.Total), amountClass: 'text-success', icon: 'fa-cart-shopping', color: '#2D9C5A', open: () => this.openSale(s) }));
+            (this.data.Wallets || []).slice(-3).forEach(w => {
+                const out = this.walletTxSign(w) < 0;
+                feed.push({ date: w.Date, title: 'عملية محفظة - ' + (w.Type || 'تحويل') + ' (' + (w.Wallet_Name || w.Name || '') + ')', user: w.User || 'النظام', amount: (out ? '-' : '+') + U.money(w.Amount), amountClass: out ? 'text-danger' : 'text-success', icon: 'fa-wallet', color: '#3E87C4' });
+            });
+            (this.data.Expenses || []).slice(-3).forEach(e => feed.push({ date: e.Date, title: 'مصروف - ' + this.expDesc(e), user: e.User || 'النظام', amount: '-' + U.money(e.Amount), amountClass: 'text-danger', icon: 'fa-money-bill-transfer', color: '#E8913A' }));
+            return feed.sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 8);
+        },
+
+        // =================================================================
+        // Reports
+        // =================================================================
+        report: { period: 'month', from: U.monthStart(), to: U.monthEnd(), tab: 'category' },
+        setReportFilter(type) {
+            this.report.period = type;
+            if (type === 'today') { this.report.from = U.today(); this.report.to = U.today(); }
+            if (type === 'week') { this.report.from = U.weekStart(); this.report.to = U.weekEnd(); }
+            if (type === 'month') { this.report.from = U.monthStart(); this.report.to = U.monthEnd(); }
+            if (type === 'year') { this.report.from = U.yearStart(); this.report.to = U.today(); }
+        },
+        get metrics() {
+            const { from, to } = this.report;
+            let totalSales = 0, totalCost = 0, totalExpenses = 0, walletProfit = 0;
+            const cats = {}, prods = {}, days = {}, pay = {};
+            (this.data.Expenses || []).forEach(e => { if (U.inRange(e.Date, from, to) && this.inBranch(e)) totalExpenses += U.num(e.Amount); });
+            (this.data.Wallets || []).forEach(w => { if (U.inRange(w.Date, from, to) && this.inBranch(w)) walletProfit += U.num(w.Profit_Margin || w.profit); });
+            let invoices = 0, totalReturns = 0, returnsCost = 0;
+            this.returnsInRange(from, to).forEach(r => { totalReturns += U.num(r.Total); returnsCost += U.num(r.Cost); });
+            (this.data.Sales || []).forEach(s => {
+                if (!U.inRange(s.Date, from, to) || !this.inBranch(s)) return;
+                invoices++;
+                let invCost = 0;
+                this.saleItems(s).forEach(it => {
+                    const inv = this.invByCode(it.code);
+                    const unitCost = inv ? U.num(inv.Cost_Price) : 0;
+                    const cat = inv ? (inv.Category || 'غير مصنف') : 'غير مصنف';
+                    const name = inv ? inv.Product_Name : (it.name || it.code);
+                    const lineCost = unitCost * U.num(it.qty), lineSales = U.num(it.price) * U.num(it.qty);
+                    invCost += lineCost;
+                    const c = cats[cat] = cats[cat] || { name: cat, sales: 0, profit: 0, qty: 0 };
+                    c.sales += lineSales; c.profit += lineSales - lineCost; c.qty += U.num(it.qty);
+                    const p = prods[name] = prods[name] || { name, sales: 0, profit: 0, qty: 0 };
+                    p.sales += lineSales; p.profit += lineSales - lineCost; p.qty += U.num(it.qty);
+                });
+                totalSales += U.num(s.Total); totalCost += invCost;
+                const dk = U.toDayKey(s.Date);
+                const d = days[dk] = days[dk] || { name: dk, sales: 0, profit: 0, count: 0 };
+                d.sales += U.num(s.Total); d.profit += U.num(s.Total) - invCost; d.count++;
+                const pt = PAY_LABELS[s.Payment_Type] || s.Payment_Type || 'أخرى';
+                const py = pay[pt] = pay[pt] || { name: pt, sales: 0, count: 0 };
+                py.sales += U.num(s.Total); py.count++;
+            });
+            const catArray = Object.values(cats).sort((a, b) => b.profit - a.profit);
+            const prodArray = Object.values(prods).sort((a, b) => b.qty - a.qty);
+            const dayArray = Object.values(days).sort((a, b) => a.name.localeCompare(b.name));
+            const maxDay = Math.max(1, ...dayArray.map(d => d.sales));
+            totalSales -= totalReturns; totalCost -= returnsCost;
+            return {
+                totalSales, totalCost, totalExpenses, walletProfit, invoices, totalReturns,
+                grossProfit: totalSales - totalCost,
+                netProfit: totalSales - totalCost - totalExpenses + walletProfit,
+                catArray, topProducts: prodArray.slice(0, 10), prodArray,
+                dayArray: dayArray.map(d => ({ ...d, percent: d.sales / maxDay * 100 })),
+                payArray: Object.values(pay).sort((a, b) => b.sales - a.sales),
+                maxCatSales: catArray.length ? Math.max(...catArray.map(c => c.sales)) : 1,
+                margin: totalSales ? ((totalSales - totalCost) / totalSales * 100) : 0
+            };
+        }
+    };
+})();
