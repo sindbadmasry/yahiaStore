@@ -13,7 +13,7 @@
     const MAIN_STORE = 'الرئيسي';
     const TABLES = ['Inventory', 'Maintenance', 'Wallets', 'Sales', 'Settings', 'Users', 'Expenses', 'Customers', 'Installments',
         'Suppliers', 'Purchases', 'SupplierPayments', 'InstPayments', 'Returns', 'Serials', 'StockCounts', 'Shifts', 'Audit',
-        'Config', 'BranchStock', 'Transfers', 'ProductExtras', 'MaintLog'];
+        'Config', 'BranchStock', 'Transfers', 'ProductExtras', 'MaintLog', 'WalletAccounts', 'WalletChecks'];
     const ADMIN_TABLES = ['Audit'];
     const NO_RESTORE = ['Users', 'Audit'];
     const USER_DOMAIN = '@users.2m-erp.app';
@@ -172,13 +172,16 @@
             });
         }, 40);
     }
-    let syncAdmin = false;
+    let syncAdmin = false, syncGen = 0;
     const watched = t => syncAdmin || !ADMIN_TABLES.includes(t);
     function startSync(isAdmin, cb, onError) {
         init();
         stopSync();
         onDataCb = cb; syncAdmin = !!isAdmin;
-        TABLES.filter(watched).forEach(t => {
+        const gen = ++syncGen;
+        // A listener can be refused while the user's own profile is still on its way to the server
+        // (right after first-run setup or a new sign-in): retry a few times before reporting it.
+        const listen = (t, attempt) => {
             let q = db.collection(t);
             if (t === 'Audit') q = q.orderBy('Time', 'desc').limit(1000);
             unsubs.push(q.onSnapshot({ includeMetadataChanges: true }, snap => {
@@ -187,10 +190,18 @@
                 if (!meta.loaded[t] || snap.docChanges().length) rebuild(t, snap);
                 meta.loaded[t] = true;
                 emit();
-            }, err => { if (onError) onError(t, err, errMsg(err)); }));
-        });
+            }, err => {
+                if (err && err.code === 'permission-denied' && attempt < 6) {
+                    setTimeout(() => { if (gen === syncGen && onDataCb) listen(t, attempt + 1); }, 700 * (attempt + 1));
+                    return;
+                }
+                if (onError) onError(t, err, errMsg(err));
+            }));
+        };
+        TABLES.filter(watched).forEach(t => listen(t, 0));
     }
     function stopSync() {
+        syncGen++;
         unsubs.forEach(u => { try { u(); } catch (e) { } });
         unsubs = []; onDataCb = null;
         TABLES.forEach(t => { cache[t] = []; meta.pending[t] = false; meta.fromCache[t] = false; meta.loaded[t] = false; });
@@ -436,14 +447,110 @@
             B.set('Settings', d.key, { Key: d.key, Value: d.key === 'Shop_Cash' ? num(d.value) : d.value });
             return {};
         },
-        walletTransaction(d, B) {
+        // ---------------- wallets
+        saveWalletAccount(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const name = String(d.name || '').trim();
+            if (!name) return fail('اسم المحفظة مطلوب');
+            const exists = byKey('WalletAccounts', 'Name', name);
+            if (d.isNew && exists) return fail('توجد محفظة بنفس الاسم');
+            const rec = {
+                Name: name, Provider: d.provider || 'other', Phone: d.phone || '', Store: d.store || MAIN_STORE, Active: d.active !== false, Notes: d.notes || '',
+                Daily_In: num(d.daily_in), Daily_Out: num(d.daily_out), Monthly_In: num(d.monthly_in), Monthly_Out: num(d.monthly_out), Max_Balance: num(d.max_balance),
+                Fee_CashOut_Per1000: num(d.fee_cashout_per1000), Fee_CashOut_Min: num(d.fee_cashout_min), Fee_CashIn_Per1000: num(d.fee_cashin_per1000), Fee_CashIn_Min: num(d.fee_cashin_min),
+                Fee_Service_Fixed: num(d.fee_service_fixed), Cost_Out_Per1000: num(d.cost_out_per1000), Cost_Out_Max: num(d.cost_out_max), Cost_In_Per1000: num(d.cost_in_per1000)
+            };
+            if (!exists) rec.Created = B.t;
+            B.set('WalletAccounts', name, rec);
+            const hasTx = cache.Wallets.some(t => WalletCalc.walletOf(t) === name);
+            if (!exists && !hasTx && round2(d.opening)) {
+                const o = round2(d.opening);
+                B.add('Wallets', B.stamp({ ID: newId('W'), Date: B.t, Wallet_Name: name, Type: o > 0 ? 'رصيد افتتاحي' : 'تسوية عجز', Service: 'opening', Amount: Math.abs(o), Profit_Margin: 0, Notes: 'رصيد افتتاحي' }));
+            }
+            return {};
+        },
+        walletTransaction(d, B, c) {
+            const name = String(d.wallet || '').trim();
             const amount = round2(d.amount);
-            if (!d.wallet || amount <= 0) return fail('اختر المحفظة وأدخل المبلغ');
-            const type = d.type || IN;
+            if (!name || amount <= 0) return fail('اختر المحفظة وأدخل المبلغ');
+            const acct = byKey('WalletAccounts', 'Name', name);
+            // services (new) or a plain manual movement (type: وارد / سحب)
+            let svcKey = d.service;
+            if (!svcKey || !WalletCalc.SERVICES[svcKey]) svcKey = (d.type === OUT || d.type === 'صادر') ? 'manual_out' : 'manual_in';
+            const svc = WalletCalc.SERVICES[svcKey];
+            const calc = WalletCalc.fee(acct, svcKey, amount);
+            const fee = d.fee !== undefined && d.fee !== '' ? round2(d.fee) : (d.profit !== undefined && d.profit !== '' ? round2(d.profit) : calc.fee);
+            const cost = d.cost !== undefined && d.cost !== '' ? round2(d.cost) : calc.cost;
+            const ref = String(d.ref || '').trim();
+            const override = !!d.override && c.isAdmin;
+            if (ref && !override) {
+                const dup = find('Wallets', t => !t.Reversed && String(t.Ref_No || '') === ref);
+                if (dup) return Object.assign(fail('رقم العملية ' + ref + ' مسجل من قبل (' + (dup.Wallet_Name || '') + ')'), { duplicate: true });
+            }
+            const u = WalletCalc.usage(cache.Wallets, name);
+            const issues = WalletCalc.check(acct, u, svc.dir, amount);
+            if (issues.length && !override) return Object.assign(fail(issues.map(i => i.msg).join(' • ')), { limit: true, issues });
+            // drawer: the amount per the service, the fee is collected in cash
+            let cashEffect = 0;
+            const useCash = svc.cash !== 0 ? d.cashEffect !== false : !!d.fromCash;
+            if (useCash) cashEffect = svc.cash !== 0 ? svc.cash * amount + fee : (svc.dir > 0 ? amount : -amount);
             const id = newId('W');
-            B.set('Wallets', id, B.stamp({ ID: id, Date: B.t, Wallet_Name: String(d.wallet).trim(), Type: type, Amount: amount, Profit_Margin: type === IN ? num(d.profit) : 0, Notes: d.notes || '' }), false);
-            if (d.fromCash) B.cash(type === IN ? amount : -amount);
-            return { id };
+            B.set('Wallets', id, B.stamp({
+                ID: id, Date: B.t, Wallet_Name: name, Type: svc.dir > 0 ? IN : OUT, Service: svcKey, Amount: amount,
+                Fee: fee, Cost: cost, Profit_Margin: round2(fee - cost), Customer_Phone: String(d.phone || '').trim(), Ref_No: ref,
+                Notes: d.notes || '', Cash_Effect: round2(cashEffect), Over_Limit: issues.length ? issues.map(i => i.key).join(',') : ''
+            }), false);
+            if (cashEffect) B.cash(cashEffect);
+            return { id, fee, cost, cashEffect: round2(cashEffect), balance: round2(u.balance + svc.dir * amount) };
+        },
+        walletTransfer(d, B, c) {
+            const from = String(d.from || '').trim(), to = String(d.to || '').trim();
+            const amount = round2(d.amount), cost = round2(d.cost);
+            if (!from || !to || from === to) return fail('اختر محفظتين مختلفتين');
+            if (amount <= 0) return fail('أدخل المبلغ');
+            const override = !!d.override && c.isAdmin;
+            const issues = WalletCalc.check(byKey('WalletAccounts', 'Name', from), WalletCalc.usage(cache.Wallets, from), -1, amount + cost)
+                .concat(WalletCalc.check(byKey('WalletAccounts', 'Name', to), WalletCalc.usage(cache.Wallets, to), 1, amount));
+            if (issues.length && !override) return Object.assign(fail(issues.map(i => i.msg).join(' • ')), { limit: true, issues });
+            const tid = newId('WT');
+            const base = { Service: 'transfer', Transfer_ID: tid, Notes: d.notes || '', Cash_Effect: 0, Fee: 0 };
+            B.set('Wallets', tid + '-O', B.stamp(Object.assign({ ID: tid + '-O', Date: B.t, Wallet_Name: from, Type: 'تحويل صادر', Amount: round2(amount + cost), Cost: cost, Profit_Margin: -cost, Counterpart: to }, base)), false);
+            B.set('Wallets', tid + '-I', B.stamp(Object.assign({ ID: tid + '-I', Date: B.t, Wallet_Name: to, Type: 'تحويل وارد', Amount: amount, Cost: 0, Profit_Margin: 0, Counterpart: from }, base)), false);
+            return { id: tid };
+        },
+        reconcileWallet(d, B) {
+            const name = String(d.wallet || '').trim();
+            if (!name || d.actual === '' || d.actual === undefined) return fail('أدخل الرصيد الفعلي');
+            const actual = round2(d.actual);
+            const system = WalletCalc.usage(cache.Wallets, name).balance;
+            const diff = round2(actual - system);
+            if (diff) {
+                B.add('Wallets', B.stamp({ ID: newId('W'), Date: B.t, Wallet_Name: name, Type: diff > 0 ? 'تسوية زيادة' : 'تسوية عجز', Service: 'adjust', Amount: Math.abs(diff), Profit_Margin: 0, Fee: 0, Cost: 0, Cash_Effect: 0, Notes: 'مطابقة رصيد' + (d.note ? ' - ' + d.note : '') }));
+            }
+            B.add('WalletChecks', B.stamp({ ID: newId('WC'), Date: B.t, Wallet_Name: name, System: system, Actual: actual, Diff: diff, Note: d.note || '' }));
+            B.set('WalletAccounts', name, { Name: name, Last_Check: B.t, Last_Actual: actual });
+            return { diff, system };
+        },
+        reverseWalletTx(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const tx = byKey('Wallets', 'ID', d.id);
+            if (!tx) return fail('الحركة غير موجودة');
+            if (tx.Reversed) return fail('تم إلغاء هذه الحركة من قبل');
+            if (tx.Service === 'reversal') return fail('لا يمكن إلغاء حركة إلغاء');
+            if (tx.Source) return fail('هذه الحركة ناتجة عن عملية أخرى (بيع / مصروف / مرتجع): ألغِ العملية الأصلية');
+            const legs = tx.Transfer_ID ? cache.Wallets.filter(t => t.Transfer_ID === tx.Transfer_ID) : [tx];
+            const opposite = { 'وارد': OUT, 'إيداع': OUT, 'تحويل وارد': 'تحويل صادر', 'تسوية زيادة': 'تسوية عجز', 'رصيد افتتاحي': 'تسوية عجز', 'سحب': IN, 'صادر': IN, 'تحويل صادر': 'تحويل وارد', 'تسوية عجز': 'تسوية زيادة' };
+            legs.forEach(t => {
+                const id = newId('WR');
+                B.set('Wallets', id, B.stamp({
+                    ID: id, Date: B.t, Wallet_Name: t.Wallet_Name, Type: opposite[t.Type] || (WalletCalc.sign(t) > 0 ? OUT : IN), Service: 'reversal', Amount: num(t.Amount),
+                    Fee: -num(t.Fee), Cost: -num(t.Cost), Profit_Margin: -num(t.Profit_Margin), Cash_Effect: -num(t.Cash_Effect), Reversal_Of: t.ID,
+                    Notes: 'إلغاء حركة ' + t.ID + (d.reason ? ' - ' + d.reason : '')
+                }), false);
+                B.set('Wallets', t._id, { Reversed: true, Reversed_By: B.ctx.user, Reversed_At: B.t, Reverse_Reason: d.reason || '' });
+                if (num(t.Cash_Effect)) B.cash(-num(t.Cash_Effect));
+            });
+            return {};
         },
         setConfig(d, B) {
             if (!d.key) return fail('المفتاح مطلوب');

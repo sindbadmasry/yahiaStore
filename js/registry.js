@@ -14,7 +14,7 @@ window.APPS = [
     { id: 'customers', name: 'العملاء', icon: 'fa-address-book', color: '#E26B6B', admin: true, menus: [{ action: 'customers.list', label: 'العملاء' }] },
     { id: 'installments', name: 'الأقساط', icon: 'fa-hand-holding-dollar', color: '#1AA39A', admin: true, menus: [{ action: 'installments.due', label: 'الاستحقاقات' }, { action: 'installments.contracts', label: 'العقود' }] },
     { id: 'purchases', name: 'المشتريات', icon: 'fa-truck-fast', color: '#E8913A', admin: true, menus: [{ action: 'purchases.invoices', label: 'فواتير المشتريات' }, { action: 'purchases.suppliers', label: 'الموردون' }] },
-    { id: 'wallets', name: 'المحافظ', icon: 'fa-wallet', color: '#2D9C5A', admin: true, menus: [{ action: 'wallets.list', label: 'المحافظ' }, { action: 'wallets.transactions', label: 'الحركات' }] },
+    { id: 'wallets', name: 'المحافظ', icon: 'fa-wallet', color: '#2D9C5A', menus: [{ action: 'wallets.quick', label: 'عملية سريعة' }, { action: 'wallets.list', label: 'المحافظ' }, { action: 'wallets.transactions', label: 'الحركات' }, { action: 'wallets.report', label: 'التقارير' }] },
     { id: 'accounting', name: 'المحاسبة', icon: 'fa-scale-balanced', color: '#5A6ACF', admin: true, menus: [{ action: 'accounting.overview', label: 'الخزينة' }, { action: 'accounting.journal', label: 'دفتر اليومية' }, { action: 'accounting.expenses', label: 'المصروفات' }, { action: 'accounting.shifts', label: 'الورديات' }] },
     { id: 'reports', name: 'التقارير', icon: 'fa-chart-pie', color: '#B5527F', admin: true, menus: [{ action: 'reports.profit', label: 'الأرباح' }, { action: 'reports.products', label: 'تحليل المنتجات' }, { action: 'reports.sellers', label: 'البائعون والعمولات' }] },
     { id: 'settings', name: 'الإعدادات', icon: 'fa-gear', color: '#6B7280', admin: true, menus: [{ action: 'settings.general', label: 'عام' }, { action: 'settings.users', label: 'المستخدمون' }, { action: 'settings.audit', label: 'سجل التدقيق' }] }
@@ -34,6 +34,7 @@ window.RegistryMixin = {
             case 'installments': return this.dueTodayCount;
             case 'maintenance': return (this.data.Maintenance || []).filter(r => this.maintStageIndex(r) === 3).length;
             case 'pos': return this.cart.length;
+            case 'wallets': return this.walletAlerts.length;
             default: return 0;
         }
     },
@@ -482,56 +483,52 @@ window.RegistryMixin = {
             },
 
             // ------------------------------------------------------------- Wallets
-            {
-                id: 'wallets.list', app: 'wallets', title: 'المحافظ', views: ['kanban', 'list'], defaultView: 'kanban',
-                records: () => app.dynamicWallets,
-                searchFields: ['name'],
-                columns: [
-                    { key: 'name', label: 'المحفظة', cls: 'fw-semibold' },
-                    { key: 'count', label: 'عدد الحركات', type: 'number' },
-                    money('profit', 'الأرباح'),
-                    money('balance', 'الرصيد')
-                ],
-                kanban: {
-                    avatar: r => r.name,
-                    title: r => r.name,
-                    sub: r => r.count + ' حركة • أرباح ' + U.money(r.profit),
-                    amount: r => U.money(r.balance),
-                    buttons: [
-                        { label: 'إيداع', icon: 'fa-arrow-down', cls: 'btn-light text-success', fn: r => app.openWalletTxModal('وارد', r.name) },
-                        { label: 'سحب', icon: 'fa-arrow-up', cls: 'btn-light text-danger', fn: r => app.openWalletTxModal('سحب', r.name) }
-                    ]
-                },
-                open: r => app.openWallet(r),
-                create: { label: 'حركة جديدة', fn: () => app.openWalletTxModal('وارد') }
-            },
+            { id: 'wallets.quick', app: 'wallets', title: 'عملية سريعة', template: 'walletQuick' },
+            { id: 'wallets.list', app: 'wallets', title: 'المحافظ', template: 'walletBoard' },
+            { id: 'wallets.report', app: 'wallets', title: 'تقارير المحافظ', template: 'walletReport' },
             {
                 id: 'wallets.transactions', app: 'wallets', title: 'حركات المحافظ', views: ['list', 'kanban'],
                 records: () => app.data.Wallets || [],
-                searchFields: ['Wallet_Name', 'Name', 'Type', 'Notes', 'User'],
+                searchFields: ['Wallet_Name', 'Name', 'Type', 'Notes', 'User', 'Customer_Phone', 'Ref_No', 'ID', r => app.wTxLabel(r)],
                 dateField: 'Date',
                 defaultSort: { key: 'Date', dir: 'desc' },
                 filters: [
-                    { id: 'in', label: 'وارد', group: 't', fn: r => app.walletTxSign(r) > 0 },
-                    { id: 'out', label: 'صادر', group: 't', fn: r => app.walletTxSign(r) < 0 }
+                    { id: 'in', label: 'وارد للمحفظة', group: 't', fn: r => app.walletTxSign(r) > 0 },
+                    { id: 'out', label: 'صادر من المحفظة', group: 't', fn: r => app.walletTxSign(r) < 0 },
+                    { id: 'counter', label: 'خدمات العملاء', group: 's', fn: r => !!(app.WSERVICES[r.Service] && app.WSERVICES[r.Service].counter) },
+                    { id: 'transfer', label: 'تحويلات بين المحافظ', group: 's', fn: r => r.Service === 'transfer' },
+                    { id: 'adjust', label: 'تسويات المطابقة', group: 's', fn: r => r.Service === 'adjust' },
+                    { id: 'auto', label: 'من البيع والمصروفات', group: 's', fn: r => !!r.Source },
+                    { id: 'reversed', label: 'ملغاة', group: 'x', fn: r => r.Reversed || r.Service === 'reversal' },
+                    { id: 'over', label: 'تجاوزت الحد بموافقة', group: 'x', fn: r => !!r.Over_Limit }
                 ],
-                groupBys: [{ id: 'wallet', label: 'المحفظة', fn: r => r.Wallet_Name || r.Name }, { id: 'type', label: 'النوع', fn: r => r.Type }, { id: 'day', label: 'اليوم', fn: r => U.toDayKey(r.Date), sortDesc: true }],
+                groupBys: [
+                    { id: 'wallet', label: 'المحفظة', fn: r => r.Wallet_Name || r.Name },
+                    { id: 'service', label: 'الخدمة', fn: r => app.wTxLabel(r) || 'أخرى' },
+                    { id: 'phone', label: 'هاتف العميل', fn: r => r.Customer_Phone || 'بدون رقم' },
+                    { id: 'user', label: 'الموظف', fn: r => r.User || 'غير محدد' },
+                    { id: 'day', label: 'اليوم', fn: r => U.toDayKey(r.Date), sortDesc: true }
+                ],
                 columns: [
                     { key: 'Date', label: 'التاريخ', type: 'datetime' },
                     { key: 'wallet', label: 'المحفظة', value: r => r.Wallet_Name || r.Name },
-                    { key: 'Type', label: 'النوع', type: 'badge', badge: r => ({ text: r.Type, cls: app.walletTxSign(r) > 0 ? 'badge-success' : 'badge-danger' }) },
-                    { key: 'Notes', label: 'ملاحظات', mobile: false },
-                    { key: 'User', label: 'المستخدم', mobile: false },
+                    { key: 'service', label: 'الخدمة', type: 'badge', badge: r => ({ text: app.wTxLabel(r) + (r.Reversed ? ' (ملغاة)' : ''), cls: r.Reversed || r.Service === 'reversal' ? '' : app.walletTxSign(r) > 0 ? 'badge-success' : 'badge-danger' }) },
+                    { key: 'Customer_Phone', label: 'هاتف العميل', cls: 'ltr', mobile: false },
+                    { key: 'Ref_No', label: 'المرجع', cls: 'ltr', mobile: false },
+                    { key: 'User', label: 'الموظف', mobile: false },
+                    money('Fee', 'العمولة', { value: r => U.num(r.Fee), mobile: false }),
                     money('Profit_Margin', 'الربح', { value: r => U.num(r.Profit_Margin || r.profit) }),
                     money('Amount', 'المبلغ', { value: r => app.walletTxSign(r) * U.num(r.Amount) })
                 ],
                 kanban: {
-                    title: r => (r.Type || '') + ' - ' + (r.Wallet_Name || r.Name || ''),
-                    sub: r => U.datetime(r.Date) + (r.Notes ? ' • ' + r.Notes : ''),
+                    title: r => app.wTxLabel(r) + ' - ' + (r.Wallet_Name || r.Name || ''),
+                    sub: r => U.datetime(r.Date) + (r.Customer_Phone ? ' • ' + r.Customer_Phone : '') + (r.Notes ? ' • ' + r.Notes : ''),
+                    badge: r => r.Reversed ? { text: 'ملغاة', cls: '' } : null,
                     amount: r => U.money(r.Amount),
                     color: r => app.walletTxSign(r) > 0 ? 'success' : 'danger'
                 },
-                create: { label: 'حركة جديدة', fn: () => app.openWalletTxModal('وارد') }
+                rowButton: { label: 'إلغاء', icon: 'fa-rotate-left', show: r => app.canReverse(r), fn: r => app.reverseWalletTx(r) },
+                create: { label: 'عملية جديدة', fn: () => app.openWalletQuick() }
             },
 
             // ------------------------------------------------------------- Accounting
