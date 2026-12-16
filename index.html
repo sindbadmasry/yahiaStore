@@ -22,11 +22,13 @@
     <script src="vendor/firebase/firebase-firestore-compat.js"></script>
     <script src="js/firebase-config.js"></script>
     <script src="js/util.js"></script>
+    <script src="js/wallet-calc.js"></script>
     <script src="js/server.js"></script>
     <script src="js/core.js"></script>
     <script src="js/engine.js"></script>
     <script src="js/domain.js"></script>
     <script src="js/ext.js"></script>
+    <script src="js/wallets.js"></script>
     <script src="js/registry.js"></script>
     <script src="js/main.js"></script>
     <script src="vendor/alpine.min.js" defer></script>
@@ -523,7 +525,7 @@
                                         </div>
                                     </template>
                                     <!-- report period -->
-                                    <template x-if="current.kind === 'action' && (ca.template === 'report' || ca.template === 'reportProducts' || ca.template === 'sellers')">
+                                    <template x-if="current.kind === 'action' && (ca.template === 'report' || ca.template === 'reportProducts' || ca.template === 'sellers' || ca.template === 'walletReport')">
                                         <div class="d-flex align-items-center gap-2 flex-wrap">
                                             <div class="o-switcher">
                                                 <template x-for="p in [['today','اليوم'],['week','الأسبوع'],['month','الشهر'],['year','العام'],['custom','مخصص']]" :key="p[0]">
@@ -845,6 +847,208 @@
                                                     </template>
                                                 </div>
                                                 <button class="btn btn-primary mt-2" @click="saveCommForm()"><i class="fa-solid fa-floppy-disk"></i> حفظ</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </template>
+
+                                <!-- ======================= WALLETS: COUNTER SCREEN ======================= -->
+                                <template x-if="current.kind === 'action' && ca.template === 'walletQuick'">
+                                    <div class="o-wq">
+                                        <div class="o-wq-main">
+                                            <div class="o-svc-grid">
+                                                <template x-for="sv in wqCounterServices" :key="sv.key">
+                                                    <button class="o-svc-btn" :class="wq.service === sv.key ? 'active' : ''" @click="setWqService(sv.key)">
+                                                        <i class="fa-solid" :class="sv.icon"></i><span x-text="sv.label"></span>
+                                                    </button>
+                                                </template>
+                                            </div>
+                                            <p class="small text-muted mb-2" x-text="wqSvc.hint"></p>
+
+                                            <div class="o-card mb-3">
+                                                <div class="o-card-body">
+                                                    <label class="o-field-label d-block mb-1">المبلغ</label>
+                                                    <input type="number" min="0" inputmode="decimal" class="o-input o-wq-amount" x-model="wq.amount" placeholder="0" @input="wq.done = null">
+                                                    <div class="d-flex flex-wrap gap-1 mt-2">
+                                                        <template x-for="v in [100, 500, 1000, 2000, 5000, 10000]" :key="v"><button class="btn btn-light btn-sm" @click="wqAddAmount(v)" x-text="'+' + v.toLocaleString('en-US')"></button></template>
+                                                        <button class="btn btn-light btn-sm" @click="wq.amount = ''"><i class="fa-solid fa-delete-left"></i></button>
+                                                    </div>
+                                                    <div class="o-inner-group cols-2 mt-3">
+                                                        <div class="o-field-row"><label class="o-field-label">العمولة</label><div class="o-field-value d-flex gap-1 align-items-center"><input type="number" min="0" class="o-input" :value="wq.feeTouched ? wq.fee : wqCalc.fee" @input="setWqFee($event.target.value)"><button class="btn btn-link btn-sm" x-show="wq.feeTouched" @click="setWqFee('')" title="الحساب التلقائي"><i class="fa-solid fa-wand-magic-sparkles"></i></button></div></div>
+                                                        <div class="o-field-row"><label class="o-field-label">هاتف العميل</label><div class="o-field-value"><input class="o-input ltr" inputmode="tel" x-model="wq.phone" placeholder="01xxxxxxxxx"></div></div>
+                                                        <div class="o-field-row"><label class="o-field-label">رقم العملية</label><div class="o-field-value"><input class="o-input ltr" x-model="wq.ref" placeholder="الرقم المرجعي من رسالة الشبكة"></div></div>
+                                                        <div class="o-field-row"><label class="o-field-label">ملاحظات</label><div class="o-field-value"><input class="o-input" x-model="wq.notes"></div></div>
+                                                    </div>
+                                                    <label class="d-flex align-items-center gap-2 mt-1" x-show="wqSvc.cash !== 0"><input type="checkbox" class="o-check" x-model="wq.cashEffect"> تسجيل أثر العملية على درج النقدية</label>
+                                                </div>
+                                            </div>
+
+                                            <div class="o-card">
+                                                <div class="o-card-header"><b>اختر المحفظة</b><button class="btn btn-link btn-sm" x-show="wqBest && wq.wallet !== wqBest" @click="wq.wallet = wqBest"><i class="fa-solid fa-star"></i> الأنسب: <span x-text="wqBest"></span></button></div>
+                                                <div class="o-wpick-grid">
+                                                    <template x-for="x in wqWallets" :key="x.w.name">
+                                                        <button class="o-wpick" :class="[wq.wallet === x.w.name ? 'active' : '', !x.fits ? 'blocked' : '']" @click="wq.wallet = x.w.name">
+                                                            <span class="o-wpick-dot" :style="'background:' + x.w.color"></span>
+                                                            <span class="o-wpick-name" x-text="x.w.name"></span>
+                                                            <span class="o-wpick-bal" x-text="'الرصيد ' + U.money(x.w.balance)"></span>
+                                                            <span class="o-wpick-room" :class="x.fits ? 'text-success' : 'text-danger'" x-text="x.room === Infinity ? 'بدون حد' : 'المتاح ' + U.money(x.room)"></span>
+                                                            <span class="badge badge-success" x-show="x.w.name === wqBest">الأنسب</span>
+                                                        </button>
+                                                    </template>
+                                                    <p class="text-muted small p-2" x-show="!wqWallets.length">لا توجد محافظ بعد — أضف محفظة من قائمة «المحافظ».</p>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="o-wq-side">
+                                            <template x-if="!wq.done">
+                                                <div class="o-card">
+                                                    <div class="o-card-header"><b x-text="wqSvc.label"></b><span class="badge" :class="wqSvc.dir > 0 ? 'badge-success' : 'badge-danger'" x-text="wqSvc.dir > 0 ? 'وارد للمحفظة' : 'صادر من المحفظة'"></span></div>
+                                                    <div class="o-card-body">
+                                                        <table class="o-wq-sum">
+                                                            <tr><td>المحفظة</td><td x-text="wq.wallet || '—'"></td></tr>
+                                                            <tr><td>المبلغ</td><td class="fw-bold" x-text="U.money(wq.amount)"></td></tr>
+                                                            <tr><td>العمولة</td><td x-text="U.money(wqSummary.fee)"></td></tr>
+                                                            <tr x-show="wqSummary.cost"><td>رسوم الشبكة</td><td class="text-danger" x-text="'−' + U.money(wqSummary.cost)"></td></tr>
+                                                            <tr><td>صافي الربح</td><td class="text-success fw-bold" x-text="U.money(wqSummary.profit)"></td></tr>
+                                                            <tr class="sep"><td>رصيد المحفظة</td><td :class="wqSummary.wallet >= 0 ? 'text-success' : 'text-danger'" x-text="(wqSummary.wallet >= 0 ? '+' : '−') + U.money(Math.abs(wqSummary.wallet))"></td></tr>
+                                                            <tr><td>درج النقدية</td><td :class="wqSummary.cash >= 0 ? 'text-success' : 'text-danger'" x-text="wqSummary.cash ? (wqSummary.cash > 0 ? '+' : '−') + U.money(Math.abs(wqSummary.cash)) : 'بدون أثر'"></td></tr>
+                                                            <tr class="grand" x-show="wqSvc.counter"><td x-text="wqSvc.dir < 0 ? 'يدفع العميل' : 'يستلم العميل'"></td><td x-text="U.money(wqSvc.dir < 0 ? wqSummary.customerPays : wqSummary.customerGets)"></td></tr>
+                                                        </table>
+                                                        <template x-for="i in wqIssues" :key="i.key"><div class="o-alert danger mt-2"><i class="fa-solid fa-triangle-exclamation"></i> <span x-text="i.msg"></span></div></template>
+                                                        <button class="btn btn-primary btn-lg btn-block mt-3" :disabled="loading || !wq.wallet || !wq.amount" @click="submitWalletQuick()"><i class="fa-solid fa-check"></i> تأكيد العملية</button>
+                                                    </div>
+                                                </div>
+                                            </template>
+                                            <template x-if="wq.done">
+                                                <div class="o-card">
+                                                    <div class="o-card-body text-center">
+                                                        <div class="o-wq-ok"><i class="fa-solid fa-circle-check"></i></div>
+                                                        <h4 class="mb-2">تمت العملية</h4>
+                                                        <div id="print-wreceipt" class="o-wreceipt">
+                                                            <div class="fw-bold" x-text="shopName"></div>
+                                                            <div x-text="wq.done.service"></div>
+                                                            <div class="small text-muted ltr" x-text="wq.done.id + ' • ' + U.datetime(wq.done.date)"></div>
+                                                            <table class="o-wq-sum mt-2">
+                                                                <tr><td>المحفظة</td><td x-text="wq.done.wallet"></td></tr>
+                                                                <tr><td>المبلغ</td><td x-text="U.money(wq.done.amount)"></td></tr>
+                                                                <tr><td>العمولة</td><td x-text="U.money(wq.done.fee)"></td></tr>
+                                                                <tr class="grand"><td x-text="wq.done.dir < 0 ? 'إجمالي المدفوع' : 'المبلغ المسلَّم'"></td><td x-text="U.money(wq.done.dir < 0 ? wq.done.customerPays : wq.done.customerGets)"></td></tr>
+                                                                <tr x-show="wq.done.ref"><td>المرجع</td><td class="ltr" x-text="wq.done.ref"></td></tr>
+                                                            </table>
+                                                            <div class="small text-muted mt-2">شكراً لتعاملكم معنا</div>
+                                                        </div>
+                                                        <div class="d-flex gap-2 justify-content-center flex-wrap mt-3">
+                                                            <button class="btn btn-secondary" @click="printAs('wreceipt')"><i class="fa-solid fa-print"></i> طباعة</button>
+                                                            <a class="btn btn-success" x-show="wq.done.phone" target="_blank" :href="waLink(wq.done.phone, walletReceiptText(wq.done))"><i class="fa-brands fa-whatsapp"></i> واتساب</a>
+                                                            <button class="btn btn-primary" @click="wqNew()"><i class="fa-solid fa-plus"></i> عملية جديدة</button>
+                                                        </div>
+                                                        <p class="small text-muted mt-2" x-text="'رصيد المحفظة الآن: ' + U.money(wq.done.balance)"></p>
+                                                    </div>
+                                                </div>
+                                            </template>
+                                        </div>
+                                    </div>
+                                </template>
+
+                                <!-- ======================= WALLETS: BOARD ======================= -->
+                                <template x-if="current.kind === 'action' && ca.template === 'walletBoard'">
+                                    <div style="padding:16px" class="o-dashboard">
+                                        <div class="o-kpi-grid">
+                                            <div class="o-kpi hero"><span class="o-kpi-label">إجمالي أرصدة المحافظ</span><span class="o-kpi-value" x-text="U.money(walletTotals.balance)"></span><span class="o-kpi-hint" x-text="dynamicWallets.length + ' محفظة'"></span></div>
+                                            <div class="o-kpi"><span class="o-kpi-label">وارد اليوم</span><span class="o-kpi-value text-success" x-text="U.money(walletTotals.todayIn)"></span></div>
+                                            <div class="o-kpi"><span class="o-kpi-label">صادر اليوم</span><span class="o-kpi-value text-danger" x-text="U.money(walletTotals.todayOut)"></span></div>
+                                            <div class="o-kpi"><span class="o-kpi-label">ربح اليوم</span><span class="o-kpi-value" x-text="U.money(walletTotals.todayProfit)"></span><span class="o-kpi-hint" x-text="walletTotals.todayCount + ' عملية'"></span></div>
+                                        </div>
+                                        <template x-for="w in walletAlerts" :key="'al' + w.name">
+                                            <div class="o-alert" :class="w.top >= 100 ? 'danger' : 'warning'"><i class="fa-solid fa-gauge-high"></i> <b x-text="w.name"></b> <span x-text="w.top >= 100 ? 'وصلت إلى أحد حدودها' : 'استهلكت أكثر من 80% من أحد حدودها'"></span></div>
+                                        </template>
+                                        <div class="d-flex gap-2 flex-wrap">
+                                            <button class="btn btn-primary" @click="openWalletQuick()"><i class="fa-solid fa-bolt"></i> عملية سريعة</button>
+                                            <button class="btn btn-secondary" @click="openWalletTransfer()"><i class="fa-solid fa-right-left"></i> تحويل بين المحافظ</button>
+                                            <button class="btn btn-secondary" @click="openWalletRecon()"><i class="fa-solid fa-scale-balanced"></i> مطابقة رصيد</button>
+                                            <button class="btn btn-secondary" x-show="isAdmin" @click="openWalletAccount()"><i class="fa-solid fa-plus"></i> محفظة جديدة</button>
+                                        </div>
+                                        <div class="o-wallet-grid">
+                                            <template x-for="w in dynamicWallets" :key="w.name">
+                                                <div class="o-wallet-card" :class="!w.active ? 'inactive' : ''">
+                                                    <div class="o-wallet-head" @click="openWallet(w)">
+                                                        <span class="o-avatar" :style="'background:' + w.color" x-text="U.initials(w.name)"></span>
+                                                        <div class="flex-1" style="min-width:0">
+                                                            <div class="fw-bold text-truncate" x-text="w.name"></div>
+                                                            <div class="small text-muted"><span x-text="w.providerLabel"></span><span x-show="w.phone"> • </span><span class="ltr" x-show="w.phone" x-text="w.phone"></span><span x-show="!w.active"> • موقوفة</span></div>
+                                                        </div>
+                                                        <div class="text-end"><div class="o-wallet-bal" x-text="U.money(w.balance)"></div><div class="small text-muted" x-text="'ربح ' + U.money(w.profit)"></div></div>
+                                                    </div>
+                                                    <template x-if="w.hasLimits">
+                                                        <div class="o-wallet-bars">
+<div class="o-wbar"><div class="o-wbar-head"><span>وارد اليوم</span><span class="ltr" x-text="U.money(w.dayIn) + ' / ' + fmtLimit(w.limits.daily_in)"></span></div><div class="o-progress"><span :class="'bg-' + barCls(w.pct.dayIn)" :style="'width:' + (w.limits.daily_in ? w.pct.dayIn : 0) + '%'"></span></div></div>
+<div class="o-wbar"><div class="o-wbar-head"><span>صادر اليوم</span><span class="ltr" x-text="U.money(w.dayOut) + ' / ' + fmtLimit(w.limits.daily_out)"></span></div><div class="o-progress"><span :class="'bg-' + barCls(w.pct.dayOut)" :style="'width:' + (w.limits.daily_out ? w.pct.dayOut : 0) + '%'"></span></div></div>
+<div class="o-wbar"><div class="o-wbar-head"><span>وارد الشهر</span><span class="ltr" x-text="U.money(w.monthIn) + ' / ' + fmtLimit(w.limits.monthly_in)"></span></div><div class="o-progress"><span :class="'bg-' + barCls(w.pct.monthIn)" :style="'width:' + (w.limits.monthly_in ? w.pct.monthIn : 0) + '%'"></span></div></div>
+<div class="o-wbar"><div class="o-wbar-head"><span>صادر الشهر</span><span class="ltr" x-text="U.money(w.monthOut) + ' / ' + fmtLimit(w.limits.monthly_out)"></span></div><div class="o-progress"><span :class="'bg-' + barCls(w.pct.monthOut)" :style="'width:' + (w.limits.monthly_out ? w.pct.monthOut : 0) + '%'"></span></div></div>
+<div class="o-wbar"><div class="o-wbar-head"><span>الرصيد / الحد الأقصى</span><span class="ltr" x-text="U.money(w.balance) + ' / ' + fmtLimit(w.limits.max_balance)"></span></div><div class="o-progress"><span :class="'bg-' + barCls(w.pct.balance)" :style="'width:' + (w.limits.max_balance ? w.pct.balance : 0) + '%'"></span></div></div>
+                                                        </div>
+                                                    </template>
+                                                    <p class="small text-warning m-0" x-show="!w.registered"><i class="fa-solid fa-circle-info"></i> بدون بيانات أو حدود — <button class="btn-link" x-show="isAdmin" @click="openWalletAccount(w.name)">أكمل بيانات المحفظة</button></p>
+                                                    <div class="o-wallet-actions">
+                                                        <button class="btn btn-light btn-sm text-success" @click="openWalletQuick('cash_out', w.name)"><i class="fa-solid fa-hand-holding-dollar"></i> سحب لعميل</button>
+                                                        <button class="btn btn-light btn-sm text-danger" @click="openWalletQuick('cash_in', w.name)"><i class="fa-solid fa-paper-plane"></i> إيداع لعميل</button>
+                                                        <button class="btn btn-light btn-sm" @click="openWalletRecon(w.name)" title="مطابقة الرصيد"><i class="fa-solid fa-scale-balanced"></i></button>
+                                                        <button class="btn btn-light btn-sm" @click="openWallet(w)" title="التفاصيل"><i class="fa-solid fa-ellipsis"></i></button>
+                                                    </div>
+                                                </div>
+                                            </template>
+                                        </div>
+                                        <div class="o-nocontent" x-show="!dynamicWallets.length"><i class="fa-solid fa-wallet"></i><p>لا توجد محافظ بعد</p><button class="btn btn-primary" x-show="isAdmin" @click="openWalletAccount()">إضافة محفظة</button></div>
+                                    </div>
+                                </template>
+
+                                <!-- ======================= WALLETS: REPORT ======================= -->
+                                <template x-if="current.kind === 'action' && ca.template === 'walletReport'">
+                                    <div style="padding:16px" class="o-dashboard">
+                                        <div class="o-kpi-grid">
+                                            <div class="o-kpi hero"><span class="o-kpi-label">صافي ربح المحافظ</span><span class="o-kpi-value" x-text="U.money(walletReport.tot.profit)"></span><span class="o-kpi-hint" x-text="'عمولات ' + U.money(walletReport.tot.fees) + ' − رسوم شبكة ' + U.money(walletReport.tot.cost)"></span></div>
+                                            <div class="o-kpi"><span class="o-kpi-label">إجمالي الوارد</span><span class="o-kpi-value text-success" x-text="U.money(walletReport.tot.inVol)"></span></div>
+                                            <div class="o-kpi"><span class="o-kpi-label">إجمالي الصادر</span><span class="o-kpi-value text-danger" x-text="U.money(walletReport.tot.outVol)"></span></div>
+                                            <div class="o-kpi"><span class="o-kpi-label">عدد العمليات</span><span class="o-kpi-value" x-text="walletReport.tot.count"></span><span class="o-kpi-hint" x-show="walletReport.checks.length" x-text="'فروق المطابقة: عجز ' + U.money(Math.abs(walletReport.shortage)) + ' • زيادة ' + U.money(walletReport.excess)"></span></div>
+                                        </div>
+                                        <div class="o-card">
+                                            <div class="o-card-header"><b>حركة الأيام</b><span class="text-muted small" x-text="U.date(report.from) + ' — ' + U.date(report.to)"></span></div>
+                                            <div class="o-card-body">
+                                                <div style="overflow-x:auto">
+                                                <div class="o-graph" :style="'min-width:' + Math.max(300, walletReport.days.length * 28) + 'px'">
+                                                    <template x-for="d in walletReport.days" :key="d.name"><div class="o-graph-col"><div class="o-graph-bar" :style="'height:' + d.percent + '%'" :title="d.name + ': وارد ' + U.money(d.inVol) + ' • صادر ' + U.money(d.outVol) + ' • ربح ' + U.money(d.profit)"></div></div></template>
+                                                </div>
+                                                <div class="o-graph-labels" :style="'min-width:' + Math.max(300, walletReport.days.length * 28) + 'px'">
+                                                    <template x-for="d in walletReport.days" :key="d.name"><span x-text="d.name.slice(8) + '/' + d.name.slice(5, 7)"></span></template>
+                                                </div>
+                                                </div>
+                                                <p class="text-muted small" x-show="!walletReport.days.length">لا توجد حركات في الفترة</p>
+                                            </div>
+                                        </div>
+                                        <template x-for="sec in [['wallets', 'حسب المحفظة'], ['services', 'حسب الخدمة'], ['users', 'حسب الموظف']]" :key="sec[0]">
+                                            <div class="o-card">
+                                                <div class="o-card-header"><b x-text="sec[1]"></b></div>
+                                                <div class="o-table-wrap">
+                                                    <table class="o-list-table">
+                                                        <thead><tr><th>البند</th><th class="o-num-cell">العمليات</th><th class="o-num-cell">الوارد</th><th class="o-num-cell">الصادر</th><th class="o-num-cell d-mobile-none">العمولات</th><th class="o-num-cell d-mobile-none">رسوم الشبكة</th><th class="o-num-cell">صافي الربح</th></tr></thead>
+                                                        <tbody>
+                                                            <template x-for="r in walletReport[sec[0]]" :key="r.name"><tr><td class="fw-semibold" x-text="r.name"></td><td class="o-num-cell" x-text="r.count"></td><td class="o-num-cell text-success" x-text="U.money(r.inVol)"></td><td class="o-num-cell text-danger" x-text="U.money(r.outVol)"></td><td class="o-num-cell d-mobile-none" x-text="U.money(r.fees)"></td><td class="o-num-cell d-mobile-none" x-text="U.money(r.cost)"></td><td class="o-num-cell fw-bold" x-text="U.money(r.profit)"></td></tr></template>
+                                                            <tr x-show="!walletReport[sec[0]].length"><td colspan="7" class="text-center text-muted">لا توجد بيانات</td></tr>
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                            </div>
+                                        </template>
+                                        <div class="o-card">
+                                            <div class="o-card-header"><b>استهلاك الحدود هذا الشهر</b></div>
+                                            <div class="o-card-body o-wallet-grid">
+                                                <template x-for="w in dynamicWallets.filter(x => x.hasLimits)" :key="'u' + w.name">
+                                                    <div><div class="fw-bold mb-1" x-text="w.name"></div>
+<div class="o-wbar"><div class="o-wbar-head"><span>وارد الشهر</span><span class="ltr" x-text="U.money(w.monthIn) + ' / ' + fmtLimit(w.limits.monthly_in)"></span></div><div class="o-progress"><span :class="'bg-' + barCls(w.pct.monthIn)" :style="'width:' + (w.limits.monthly_in ? w.pct.monthIn : 0) + '%'"></span></div></div>
+<div class="o-wbar"><div class="o-wbar-head"><span>صادر الشهر</span><span class="ltr" x-text="U.money(w.monthOut) + ' / ' + fmtLimit(w.limits.monthly_out)"></span></div><div class="o-progress"><span :class="'bg-' + barCls(w.pct.monthOut)" :style="'width:' + (w.limits.monthly_out ? w.pct.monthOut : 0) + '%'"></span></div></div>
+                                                    </div>
+                                                </template>
                                             </div>
                                         </div>
                                     </div>
@@ -1515,28 +1719,57 @@
                                     <div class="o-form-view">
                                         <div class="o-form-statusbar">
                                             <div class="o-statusbar-buttons">
-                                                <button class="btn btn-primary btn-sm" @click="openWalletTxModal('وارد', cr.name)"><i class="fa-solid fa-arrow-down"></i> إيداع</button>
-                                                <button class="btn btn-secondary btn-sm" @click="openWalletTxModal('سحب', cr.name)"><i class="fa-solid fa-arrow-up"></i> سحب</button>
+                                                <button class="btn btn-primary btn-sm" @click="openWalletQuick('cash_out', cr.name)"><i class="fa-solid fa-bolt"></i> عملية</button>
+                                                <button class="btn btn-secondary btn-sm" @click="openWalletTransfer(cr.name)"><i class="fa-solid fa-right-left"></i> تحويل</button>
+                                                <button class="btn btn-secondary btn-sm" @click="openWalletRecon(cr.name)"><i class="fa-solid fa-scale-balanced"></i> مطابقة</button>
+                                                <button class="btn btn-secondary btn-sm" x-show="isAdmin" @click="openWalletAccount(cr)"><i class="fa-solid fa-pen"></i> البيانات والحدود</button>
                                             </div>
+                                            <div class="o-statusbar-status"><span class="o-arrow-button current" x-text="cr.active ? 'نشطة' : 'موقوفة'"></span></div>
                                         </div>
                                         <div class="o-form-sheet-bg">
                                             <div class="o-form-sheet">
                                                 <div class="o-button-box">
                                                     <div class="o-stat-button"><i class="fa-solid fa-wallet"></i><div><div class="o-stat-value" x-text="U.money(cr.balance)"></div><div class="o-stat-text">الرصيد</div></div></div>
-                                                    <div class="o-stat-button"><i class="fa-solid fa-coins"></i><div><div class="o-stat-value" x-text="U.money(cr.profit)"></div><div class="o-stat-text">الأرباح</div></div></div>
+                                                    <div class="o-stat-button"><i class="fa-solid fa-coins"></i><div><div class="o-stat-value" x-text="U.money(cr.profit)"></div><div class="o-stat-text">صافي الربح</div></div></div>
                                                     <div class="o-stat-button"><i class="fa-solid fa-right-left"></i><div><div class="o-stat-value" x-text="cr.count"></div><div class="o-stat-text">حركة</div></div></div>
                                                 </div>
-                                                <div class="o-form-title"><label>محفظة إلكترونية</label><h1 x-text="cr.name"></h1></div>
-                                                <div class="o-progress" title="نسبة الاستخدام من الحد الشهري"><span :style="'width:' + Math.min(100, Math.abs(cr.balance) / cr.limit * 100) + '%'"></span></div>
+                                                <div class="o-form-title"><label x-text="cr.providerLabel + (cr.phone ? ' • ' + cr.phone : '')"></label><h1 x-text="cr.name"></h1></div>
+                                                <p class="small text-muted" x-show="cr.lastCheck" x-text="'آخر مطابقة: ' + U.datetime(cr.lastCheck)"></p>
+                                                <div class="o-wallet-bars mb-3" x-show="cr.hasLimits">
+<div class="o-wbar"><div class="o-wbar-head"><span>وارد اليوم</span><span class="ltr" x-text="U.money(cr.dayIn) + ' / ' + fmtLimit(cr.limits.daily_in)"></span></div><div class="o-progress"><span :class="'bg-' + barCls(cr.pct.dayIn)" :style="'width:' + (cr.limits.daily_in ? cr.pct.dayIn : 0) + '%'"></span></div></div>
+<div class="o-wbar"><div class="o-wbar-head"><span>صادر اليوم</span><span class="ltr" x-text="U.money(cr.dayOut) + ' / ' + fmtLimit(cr.limits.daily_out)"></span></div><div class="o-progress"><span :class="'bg-' + barCls(cr.pct.dayOut)" :style="'width:' + (cr.limits.daily_out ? cr.pct.dayOut : 0) + '%'"></span></div></div>
+<div class="o-wbar"><div class="o-wbar-head"><span>وارد الشهر</span><span class="ltr" x-text="U.money(cr.monthIn) + ' / ' + fmtLimit(cr.limits.monthly_in)"></span></div><div class="o-progress"><span :class="'bg-' + barCls(cr.pct.monthIn)" :style="'width:' + (cr.limits.monthly_in ? cr.pct.monthIn : 0) + '%'"></span></div></div>
+<div class="o-wbar"><div class="o-wbar-head"><span>صادر الشهر</span><span class="ltr" x-text="U.money(cr.monthOut) + ' / ' + fmtLimit(cr.limits.monthly_out)"></span></div><div class="o-progress"><span :class="'bg-' + barCls(cr.pct.monthOut)" :style="'width:' + (cr.limits.monthly_out ? cr.pct.monthOut : 0) + '%'"></span></div></div>
+<div class="o-wbar"><div class="o-wbar-head"><span>الرصيد / الحد الأقصى</span><span class="ltr" x-text="U.money(cr.balance) + ' / ' + fmtLimit(cr.limits.max_balance)"></span></div><div class="o-progress"><span :class="'bg-' + barCls(cr.pct.balance)" :style="'width:' + (cr.limits.max_balance ? cr.pct.balance : 0) + '%'"></span></div></div>
+                                                </div>
                                                 <div class="o-notebook">
-                                                    <div class="o-notebook-headers"><button class="active">الحركات</button></div>
-                                                    <div class="o-notebook-content o-table-wrap">
+                                                    <div class="o-notebook-headers">
+                                                        <button :class="forms.wallet && forms.wallet.tab === 'tx' ? 'active' : ''" @click="forms.wallet.tab = 'tx'">الحركات</button>
+                                                        <button :class="forms.wallet && forms.wallet.tab === 'checks' ? 'active' : ''" @click="forms.wallet.tab = 'checks'">المطابقات</button>
+                                                    </div>
+                                                    <div class="o-notebook-content o-table-wrap" x-show="forms.wallet && forms.wallet.tab === 'tx'">
                                                         <table class="o-x2many">
-                                                            <thead><tr><th>التاريخ</th><th>النوع</th><th>ملاحظات</th><th class="o-num-cell">الربح</th><th class="o-num-cell">المبلغ</th></tr></thead>
+                                                            <thead><tr><th>التاريخ</th><th>الخدمة</th><th class="d-mobile-none">العميل / المرجع</th><th class="o-num-cell">الربح</th><th class="o-num-cell">المبلغ</th><th></th></tr></thead>
                                                             <tbody>
-                                                                <template x-for="w in (data.Wallets || []).filter(x => x.Wallet_Name === cr.name || x.Name === cr.name).slice().reverse().slice(0, 200)" :key="w._i">
-                                                                    <tr><td x-text="U.datetime(w.Date)"></td><td><span class="badge" :class="walletTxSign(w) > 0 ? 'badge-success' : 'badge-danger'" x-text="w.Type"></span></td><td x-text="w.Notes || ''"></td><td class="o-num-cell" x-text="U.money(w.Profit_Margin || w.profit)"></td><td class="o-num-cell fw-semibold" :class="walletTxSign(w) > 0 ? 'text-success' : 'text-danger'" x-text="U.money(walletTxSign(w) * U.num(w.Amount))"></td></tr>
+                                                                <template x-for="w in walletTxs(cr.name).slice(0, 300)" :key="w._id || w._i">
+                                                                    <tr :class="w.Reversed ? 'text-muted o-strike' : ''">
+                                                                        <td x-text="U.datetime(w.Date)"></td>
+                                                                        <td><span class="badge" :class="walletTxSign(w) > 0 ? 'badge-success' : 'badge-danger'" x-text="wTxLabel(w)"></span><span class="small text-muted" x-show="w.Reversed"> (ملغاة)</span><div class="small text-muted" x-show="w.Notes" x-text="w.Notes"></div></td>
+                                                                        <td class="d-mobile-none ltr small" x-text="[w.Customer_Phone, w.Ref_No].filter(Boolean).join(' • ')"></td>
+                                                                        <td class="o-num-cell" x-text="U.money(w.Profit_Margin)"></td>
+                                                                        <td class="o-num-cell fw-semibold" :class="walletTxSign(w) > 0 ? 'text-success' : 'text-danger'" x-text="(walletTxSign(w) > 0 ? '+' : '−') + U.money(w.Amount)"></td>
+                                                                        <td><button class="btn btn-link btn-sm text-danger" x-show="canReverse(w)" @click="reverseWalletTx(w)" title="إلغاء الحركة"><i class="fa-solid fa-rotate-left"></i></button></td>
+                                                                    </tr>
                                                                 </template>
+                                                            </tbody>
+                                                        </table>
+                                                    </div>
+                                                    <div class="o-notebook-content o-table-wrap" x-show="forms.wallet && forms.wallet.tab === 'checks'">
+                                                        <table class="o-x2many">
+                                                            <thead><tr><th>التاريخ</th><th>الموظف</th><th class="o-num-cell">رصيد النظام</th><th class="o-num-cell">الرصيد الفعلي</th><th class="o-num-cell">الفرق</th></tr></thead>
+                                                            <tbody>
+                                                                <template x-for="c in walletChecks(cr.name)" :key="c.ID"><tr><td x-text="U.datetime(c.Date)"></td><td x-text="c.User"></td><td class="o-num-cell" x-text="U.money(c.System)"></td><td class="o-num-cell" x-text="U.money(c.Actual)"></td><td class="o-num-cell fw-bold" :class="U.num(c.Diff) < 0 ? 'text-danger' : U.num(c.Diff) > 0 ? 'text-warning' : 'text-success'" x-text="U.num(c.Diff) ? U.money(c.Diff) : 'مطابق'"></td></tr></template>
+                                                                <tr x-show="!walletChecks(cr.name).length"><td colspan="5" class="text-center text-muted">لا توجد مطابقات بعد</td></tr>
                                                             </tbody>
                                                         </table>
                                                     </div>
@@ -2034,30 +2267,6 @@
         </div>
     </template>
 
-    <!-- Wallet transaction -->
-    <template x-if="dialog === 'walletTx'">
-        <div class="o-dialog-backdrop" @click.self="closeDialog()">
-            <form class="o-dialog o-dialog-compact" @submit.prevent="submitWalletTx()">
-                <div class="o-dialog-header"><h4 x-text="'حركة محفظة: ' + (wTxForm.type === 'وارد' ? 'إيداع / وارد' : 'سحب / صادر')"></h4><button type="button" class="btn btn-link btn-icon" @click="closeDialog()"><i class="fa-solid fa-xmark"></i></button></div>
-                <div class="o-dialog-body">
-                    <div class="o-switcher mb-3 w-100">
-                        <button type="button" class="flex-1" style="width:auto" :class="wTxForm.type === 'وارد' ? 'active' : ''" @click="wTxForm.type = 'وارد'"><i class="fa-solid fa-arrow-down"></i> إيداع</button>
-                        <button type="button" class="flex-1" style="width:auto" :class="wTxForm.type === 'سحب' ? 'active' : ''" @click="wTxForm.type = 'سحب'"><i class="fa-solid fa-arrow-up"></i> سحب</button>
-                    </div>
-                    <div class="o-field-row"><label class="o-field-label">المحفظة</label><div class="o-field-value"><input class="o-input" list="dl-wallets" :class="!wTxForm.wallet ? 'o-required' : ''" x-model="wTxForm.wallet" placeholder="اختر أو اكتب اسم محفظة جديدة"></div></div>
-                    <div class="o-field-row"><label class="o-field-label">المبلغ</label><div class="o-field-value"><input type="number" min="0" class="o-input" :class="!wTxForm.amount ? 'o-required' : ''" x-model.number="wTxForm.amount"></div></div>
-                    <div class="o-field-row" x-show="wTxForm.type === 'وارد'"><label class="o-field-label">ربح / رسوم الخدمة</label><div class="o-field-value"><input type="number" min="0" class="o-input" x-model.number="wTxForm.profit"></div></div>
-                    <div class="o-field-row"><label class="o-field-label">ملاحظات</label><div class="o-field-value"><input class="o-input" x-model="wTxForm.notes" placeholder="رقم المحول منه / إليه"></div></div>
-                    <label class="d-flex align-items-center gap-2 mt-2"><input type="checkbox" class="o-check" x-model="wTxForm.fromCash"> <span x-text="wTxForm.type === 'وارد' ? 'تم استلام كاش في الدرج' : 'تم تسليم كاش من الدرج'"></span></label>
-                    <p class="small text-muted mt-2" x-show="wTxForm.wallet" x-text="'الرصيد الحالي: ' + U.money(calcWallet(wTxForm.wallet).balance)"></p>
-                </div>
-                <div class="o-dialog-footer">
-                    <button type="submit" class="btn btn-primary" :disabled="loading || !wTxForm.wallet || !wTxForm.amount">حفظ العملية</button>
-                    <button type="button" class="btn btn-secondary" @click="closeDialog()">إلغاء</button>
-                </div>
-            </form>
-        </div>
-    </template>
 
     <!-- Installment payment -->
     <template x-if="dialog === 'payInst'">
@@ -2206,6 +2415,104 @@
                 </div>
                 <div class="o-dialog-footer">
                     <button type="submit" class="btn btn-primary" :disabled="loading">حفظ</button>
+                    <button type="button" class="btn btn-secondary" @click="closeDialog()">إلغاء</button>
+                </div>
+            </form>
+        </div>
+    </template>
+
+    <!-- Wallet account -->
+    <template x-if="dialog === 'walletAccount'">
+        <div class="o-dialog-backdrop" @click.self="closeDialog()">
+            <form class="o-dialog" @submit.prevent="saveWalletAccount()">
+                <div class="o-dialog-header"><h4 x-text="wAcctForm.isNew ? 'محفظة جديدة' : 'بيانات المحفظة: ' + wAcctForm.name"></h4><button type="button" class="btn btn-link btn-icon" @click="closeDialog()"><i class="fa-solid fa-xmark"></i></button></div>
+                <div class="o-dialog-body">
+                    <div class="o-inner-group cols-2">
+                        <div>
+                            <div class="o-field-row"><label class="o-field-label">اسم المحفظة</label><div class="o-field-value"><input class="o-input" :class="!wAcctForm.name ? 'o-required' : ''" x-model="wAcctForm.name" :readonly="!wAcctForm.isNew || !!wAcctForm.legacy" placeholder="مثال: فودافون كاش 1"></div></div>
+                            <div class="o-field-row"><label class="o-field-label">الشبكة</label><div class="o-field-value"><select class="o-select" x-model="wAcctForm.provider" @change="applyProviderDefaults()"><template x-for="(p, k) in WPROVIDERS" :key="k"><option :value="k" x-text="p.label" :selected="k === wAcctForm.provider"></option></template></select></div></div>
+                            <div class="o-field-row"><label class="o-field-label">رقم الخط</label><div class="o-field-value"><input class="o-input ltr" inputmode="tel" x-model="wAcctForm.phone"></div></div>
+                        </div>
+                        <div>
+                            <div class="o-field-row"><label class="o-field-label">الفرع</label><div class="o-field-value"><select class="o-select" x-model="wAcctForm.store"><template x-for="b in branches" :key="b"><option :value="b" x-text="b" :selected="b === wAcctForm.store"></option></template></select></div></div>
+                            <div class="o-field-row" x-show="wAcctForm.isNew && !wAcctForm.legacy"><label class="o-field-label">الرصيد الافتتاحي</label><div class="o-field-value"><input type="number" class="o-input" x-model="wAcctForm.opening" placeholder="الرصيد الحالي في المحفظة"></div></div>
+                            <div class="o-field-row" x-show="!wAcctForm.isNew"><label class="o-field-label">نشطة</label><div class="o-field-value"><label class="o-toggle"><input type="checkbox" x-model="wAcctForm.active"><span></span></label></div></div>
+                        </div>
+                    </div>
+                    <div class="o-separator">الحدود (0 = بدون حد)</div>
+                    <p class="small text-muted">قيم مبدئية حسب الشبكة — راجعها وعدّلها حسب حدود خطك الفعلية.</p>
+                    <div class="o-inner-group cols-2">
+                        <div>
+                            <div class="o-field-row"><label class="o-field-label">وارد يومي</label><div class="o-field-value"><input type="number" min="0" class="o-input" x-model.number="wAcctForm.daily_in"></div></div>
+                            <div class="o-field-row"><label class="o-field-label">وارد شهري</label><div class="o-field-value"><input type="number" min="0" class="o-input" x-model.number="wAcctForm.monthly_in"></div></div>
+                            <div class="o-field-row"><label class="o-field-label">أقصى رصيد</label><div class="o-field-value"><input type="number" min="0" class="o-input" x-model.number="wAcctForm.max_balance"></div></div>
+                        </div>
+                        <div>
+                            <div class="o-field-row"><label class="o-field-label">صادر يومي</label><div class="o-field-value"><input type="number" min="0" class="o-input" x-model.number="wAcctForm.daily_out"></div></div>
+                            <div class="o-field-row"><label class="o-field-label">صادر شهري</label><div class="o-field-value"><input type="number" min="0" class="o-input" x-model.number="wAcctForm.monthly_out"></div></div>
+                        </div>
+                    </div>
+                    <div class="o-separator">العمولات ورسوم الشبكة</div>
+                    <div class="o-inner-group cols-2">
+                        <div>
+                            <div class="o-field-row"><label class="o-field-label">سحب لعميل: لكل 1000</label><div class="o-field-value"><input type="number" min="0" step="0.5" class="o-input" x-model.number="wAcctForm.fee_cashout_per1000"></div></div>
+                            <div class="o-field-row"><label class="o-field-label">سحب لعميل: حد أدنى</label><div class="o-field-value"><input type="number" min="0" class="o-input" x-model.number="wAcctForm.fee_cashout_min"></div></div>
+                            <div class="o-field-row"><label class="o-field-label">إيداع لعميل: لكل 1000</label><div class="o-field-value"><input type="number" min="0" step="0.5" class="o-input" x-model.number="wAcctForm.fee_cashin_per1000"></div></div>
+                            <div class="o-field-row"><label class="o-field-label">إيداع لعميل: حد أدنى</label><div class="o-field-value"><input type="number" min="0" class="o-input" x-model.number="wAcctForm.fee_cashin_min"></div></div>
+                        </div>
+                        <div>
+                            <div class="o-field-row"><label class="o-field-label">شحن رصيد / فاتورة (ثابت)</label><div class="o-field-value"><input type="number" min="0" class="o-input" x-model.number="wAcctForm.fee_service_fixed"></div></div>
+                            <div class="o-field-row"><label class="o-field-label">رسوم الإرسال لكل 1000</label><div class="o-field-value"><input type="number" min="0" step="0.5" class="o-input" x-model.number="wAcctForm.cost_out_per1000"></div></div>
+                            <div class="o-field-row"><label class="o-field-label">أقصى رسوم إرسال</label><div class="o-field-value"><input type="number" min="0" class="o-input" x-model.number="wAcctForm.cost_out_max"></div></div>
+                            <div class="o-field-row"><label class="o-field-label">رسوم الاستلام لكل 1000</label><div class="o-field-value"><input type="number" min="0" step="0.5" class="o-input" x-model.number="wAcctForm.cost_in_per1000"></div></div>
+                        </div>
+                    </div>
+                    <p class="small text-muted">العمولة = الأكبر بين (المبلغ ÷ 1000 × القيمة) والحد الأدنى. رسوم الشبكة تُخصم من الربح.</p>
+                </div>
+                <div class="o-dialog-footer">
+                    <button type="submit" class="btn btn-primary" :disabled="loading">حفظ</button>
+                    <button type="button" class="btn btn-secondary" @click="closeDialog()">إلغاء</button>
+                </div>
+            </form>
+        </div>
+    </template>
+
+    <!-- Wallet transfer -->
+    <template x-if="dialog === 'walletTransfer'">
+        <div class="o-dialog-backdrop" @click.self="closeDialog()">
+            <form class="o-dialog o-dialog-compact" @submit.prevent="submitWalletTransfer()">
+                <div class="o-dialog-header"><h4>تحويل بين المحافظ</h4><button type="button" class="btn btn-link btn-icon" @click="closeDialog()"><i class="fa-solid fa-xmark"></i></button></div>
+                <div class="o-dialog-body">
+                    <div class="o-field-row"><label class="o-field-label">من محفظة</label><div class="o-field-value"><select class="o-select" x-model="wTrForm.from"><option value="">-- اختر --</option><template x-for="w in dynamicWallets.filter(x => x.active)" :key="w.name"><option :value="w.name" x-text="w.name + ' (' + U.money(w.balance) + ')'" :selected="w.name === wTrForm.from"></option></template></select></div></div>
+                    <div class="o-field-row"><label class="o-field-label">إلى محفظة</label><div class="o-field-value"><select class="o-select" x-model="wTrForm.to"><option value="">-- اختر --</option><template x-for="w in dynamicWallets.filter(x => x.active && x.name !== wTrForm.from)" :key="w.name"><option :value="w.name" x-text="w.name + ' (' + U.money(w.balance) + ')'" :selected="w.name === wTrForm.to"></option></template></select></div></div>
+                    <div class="o-field-row"><label class="o-field-label">المبلغ</label><div class="o-field-value"><input type="number" min="0" class="o-input" x-model.number="wTrForm.amount"></div></div>
+                    <div class="o-field-row"><label class="o-field-label">رسوم التحويل</label><div class="o-field-value"><input type="number" min="0" class="o-input" x-model.number="wTrForm.cost" placeholder="تُخصم من المحفظة المرسِلة"></div></div>
+                    <div class="o-field-row"><label class="o-field-label">ملاحظات</label><div class="o-field-value"><input class="o-input" x-model="wTrForm.notes"></div></div>
+                    <p class="small text-muted">لتغذية محفظة من الدرج أو تسييلها إلى الدرج استخدم «عملية سريعة».</p>
+                </div>
+                <div class="o-dialog-footer">
+                    <button type="submit" class="btn btn-primary" :disabled="loading || !wTrForm.amount">تحويل</button>
+                    <button type="button" class="btn btn-secondary" @click="closeDialog()">إلغاء</button>
+                </div>
+            </form>
+        </div>
+    </template>
+
+    <!-- Wallet reconciliation -->
+    <template x-if="dialog === 'walletRecon'">
+        <div class="o-dialog-backdrop" @click.self="closeDialog()">
+            <form class="o-dialog o-dialog-compact" @submit.prevent="submitWalletRecon()">
+                <div class="o-dialog-header"><h4>مطابقة رصيد محفظة</h4><button type="button" class="btn btn-link btn-icon" @click="closeDialog()"><i class="fa-solid fa-xmark"></i></button></div>
+                <div class="o-dialog-body">
+                    <div class="o-field-row"><label class="o-field-label">المحفظة</label><div class="o-field-value"><select class="o-select" x-model="wRecForm.wallet"><option value="">-- اختر --</option><template x-for="w in dynamicWallets" :key="w.name"><option :value="w.name" x-text="w.name" :selected="w.name === wRecForm.wallet"></option></template></select></div></div>
+                    <div class="o-field-row" x-show="wRecForm.wallet"><span class="o-field-label">رصيد النظام</span><div class="o-field-value readonly fw-bold" x-text="U.money(calcWallet(wRecForm.wallet).balance)"></div></div>
+                    <div class="o-field-row"><label class="o-field-label">الرصيد الفعلي</label><div class="o-field-value"><input type="number" class="o-input" x-model="wRecForm.actual" placeholder="كما يظهر في تطبيق الشبكة"></div></div>
+                    <div class="o-field-row" x-show="wRecDiff !== null"><span class="o-field-label">الفرق</span><div class="o-field-value readonly fw-bold" :class="wRecDiff < 0 ? 'text-danger' : wRecDiff > 0 ? 'text-warning' : 'text-success'" x-text="wRecDiff === 0 ? 'مطابق' : (wRecDiff > 0 ? 'زيادة ' : 'عجز ') + U.money(Math.abs(wRecDiff || 0))"></div></div>
+                    <div class="o-field-row"><label class="o-field-label">ملاحظة</label><div class="o-field-value"><input class="o-input" x-model="wRecForm.note"></div></div>
+                    <p class="small text-muted">عند وجود فرق تُسجَّل حركة تسوية تلقائياً ليتطابق رصيد النظام مع الفعلي.</p>
+                </div>
+                <div class="o-dialog-footer">
+                    <button type="submit" class="btn btn-primary" :disabled="loading || !wRecForm.wallet || wRecForm.actual === ''">حفظ المطابقة</button>
                     <button type="button" class="btn btn-secondary" @click="closeDialog()">إلغاء</button>
                 </div>
             </form>

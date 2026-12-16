@@ -5,8 +5,6 @@
 (function () {
     const PAY_LABELS = { Cash: 'كاش', Wallet: 'محفظة', Credit: 'آجل', Installment: 'تقسيط' };
     const PAY_BADGES = { Cash: 'badge-success', Wallet: 'badge-info', Credit: 'badge-danger', Installment: 'badge-warning' };
-    const IN_TYPES = ['وارد', 'إيداع', 'تحويل وارد'];
-    const OUT_TYPES = ['صادر', 'سحب', 'تحويل صادر'];
     let invIndexCache = { v: -1, map: new Map() };
 
     window.DomainMixin = {
@@ -362,40 +360,6 @@
                 this.closeDialog();
                 this.showToast('تم تسوية رصيد الدرج بنجاح');
             } else this.showToast((res && res.error) || 'تعذر تحديث الرصيد', 'error');
-        },
-
-        // =================================================================
-        // Wallets
-        // =================================================================
-        wTxForm: { type: 'وارد', wallet: '', amount: '', profit: '', notes: '', fromCash: false },
-        get dynamicWallets() {
-            const names = new Set();
-            (this.data.Wallets || []).forEach(w => { if (w.Wallet_Name) names.add(w.Wallet_Name); if (w.Name) names.add(w.Name); });
-            return Array.from(names).map(name => {
-                const txs = (this.data.Wallets || []).filter(w => w.Wallet_Name === name || w.Name === name);
-                const balance = U.sum(txs, w => IN_TYPES.includes(w.Type) ? U.num(w.Amount) : OUT_TYPES.includes(w.Type) ? -U.num(w.Amount) : 0);
-                const profit = U.sum(txs, w => w.Profit_Margin || w.profit);
-                const t = U.today();
-                const todayCount = txs.filter(w => U.toDayKey(w.Date) === t).length;
-                return { name, limit: 50000, balance, profit, count: txs.length, todayCount };
-            });
-        },
-        calcWallet(name) { const w = this.dynamicWallets.find(x => x.name === name); return { balance: w ? w.balance : 0 }; },
-        getTotalWalletBalance() { return U.sum(this.dynamicWallets, w => w.balance); },
-        walletTxSign(w) { return IN_TYPES.includes(w.Type) ? 1 : OUT_TYPES.includes(w.Type) ? -1 : 0; },
-        openWalletTxModal(type, wallet = '') {
-            this.wTxForm = { type, wallet, amount: '', profit: '', notes: '', fromCash: false };
-            this.openDialog('walletTx');
-        },
-        openWallet(w) { this.openForm('wallet', w, { _key: w.name }); },
-        async submitWalletTx() {
-            const f = this.wTxForm;
-            if (!f.wallet || !f.amount) return this.showToast('اختر المحفظة وأدخل المبلغ', 'error');
-            const res = await this.callApi('walletTransaction', f);
-            if (res && res.success) {
-                this.closeDialog();
-                { this.showToast('تم حفظ حركة المحفظة بنجاح'); this.fetchData(); }
-            } else this.showToast((res && res.error) || 'خطأ في معالجة العملية', 'error');
         },
 
         // =================================================================

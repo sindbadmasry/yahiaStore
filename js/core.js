@@ -2,7 +2,7 @@
    Core: state, embedded server bridge (Firebase), auth, live sync,
    navigation (with browser/Android back support), dialogs, notifications.
    ===================================================================== */
-const APP_VERSION = '8.0.0';
+const APP_VERSION = '8.1.0';
 const EMPTY_DATA = () => { const d = {}; Server.TABLES.forEach(t => { d[t] = []; }); return d; };
 
 window.CoreMixin = {
