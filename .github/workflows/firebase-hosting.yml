@@ -1,0 +1,18 @@
+# Deploys the app to Firebase Hosting (https://step-ecbb5.web.app) on every push to main.
+# Needs the repository secret FIREBASE_SERVICE_ACCOUNT_STEP_ECBB5 (see FIREBASE_SETUP.md).
+name: Deploy to Firebase Hosting
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_STEP_ECBB5 }}
+          projectId: step-ecbb5
+          channelId: live

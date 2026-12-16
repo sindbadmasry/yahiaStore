@@ -1,4 +1,4 @@
-/* Service worker — offline app shell for GitHub Pages sub-path (/yahiaStore/).
+/* Service worker — offline app shell (Firebase Hosting or any sub-path: all URLs are relative).
    - App shell & vendored libs: cache-first (versioned).
    - index.html / navigations: network-first, fallback to cache (so updates arrive).
    - Firebase (Auth / Firestore) & non-GET requests: never cached here;
