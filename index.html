@@ -15,22 +15,22 @@
     <link rel="icon" href="icon-192.png">
     <link rel="apple-touch-icon" href="icon-192.png">
     <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
-    <link rel="stylesheet" href="css/odoo.css?v=8.2.0">
+    <link rel="stylesheet" href="css/odoo.css?v=8.3.0">
     <script src="vendor/html5-qrcode.min.js" defer></script>
     <script src="vendor/firebase/firebase-app-compat.js"></script>
     <script src="vendor/firebase/firebase-auth-compat.js"></script>
     <script src="vendor/firebase/firebase-firestore-compat.js"></script>
-    <script src="js/firebase-config.js?v=8.2.0"></script>
-    <script src="js/util.js?v=8.2.0"></script>
-    <script src="js/wallet-calc.js?v=8.2.0"></script>
-    <script src="js/server.js?v=8.2.0"></script>
-    <script src="js/core.js?v=8.2.0"></script>
-    <script src="js/engine.js?v=8.2.0"></script>
-    <script src="js/domain.js?v=8.2.0"></script>
-    <script src="js/ext.js?v=8.2.0"></script>
-    <script src="js/wallets.js?v=8.2.0"></script>
-    <script src="js/registry.js?v=8.2.0"></script>
-    <script src="js/main.js?v=8.2.0"></script>
+    <script src="js/firebase-config.js?v=8.3.0"></script>
+    <script src="js/util.js?v=8.3.0"></script>
+    <script src="js/wallet-calc.js?v=8.3.0"></script>
+    <script src="js/server.js?v=8.3.0"></script>
+    <script src="js/core.js?v=8.3.0"></script>
+    <script src="js/engine.js?v=8.3.0"></script>
+    <script src="js/domain.js?v=8.3.0"></script>
+    <script src="js/ext.js?v=8.3.0"></script>
+    <script src="js/wallets.js?v=8.3.0"></script>
+    <script src="js/registry.js?v=8.3.0"></script>
+    <script src="js/main.js?v=8.3.0"></script>
     <script src="vendor/alpine.min.js" defer></script>
 </head>
 
@@ -562,6 +562,9 @@
                                                         </span>
                                                         <span class="o-kpi-hint">المحافظ: <b class="o-num" x-text="U.money(getTotalWalletBalance())"></b></span>
                                                     </div>
+                                                    <div class="o-kpi-hint mt-1" x-show="isAdmin && cashByStore.length > 1">
+                                                        <template x-for="c in cashByStore" :key="c.store"><span class="me-3" x-text="'درج ' + c.store + ': ' + U.money(c.value)"></span></template>
+                                                    </div>
                                                 </div>
                                                 <button class="o-kpi" @click="doAction('sales.orders', { filters: [dashPeriod === 'today' ? '_d_today' : dashPeriod === 'week' ? '_d_week' : '_d_month'] })">
                                                     <span class="o-kpi-label"><i class="fa-solid fa-money-bill-trend-up text-success"></i> المبيعات</span>
@@ -683,7 +686,7 @@
                                                 <span class="o-kpi-value" x-text="U.money(shopCash + getTotalWalletBalance())"></span>
                                             </div>
                                             <div class="o-kpi">
-                                                <span class="o-kpi-label"><i class="fa-solid fa-cash-register"></i> نقدية الدرج</span>
+                                                <span class="o-kpi-label"><i class="fa-solid fa-cash-register"></i> <span x-text="'نقدية درج ' + currentStore"></span></span>
                                                 <span class="o-kpi-value" x-text="U.money(shopCash)"></span>
                                                 <div class="d-flex gap-1 mt-1"><button class="btn btn-light btn-sm" @click="openCashAdjust()"><i class="fa-solid fa-scale-balanced"></i> تسوية</button><button class="btn btn-light btn-sm" @click="openAddExpenseModal()"><i class="fa-solid fa-minus"></i> مصروف</button></div>
                                             </div>
@@ -1081,6 +1084,7 @@
                                                 <div class="o-field-row"><label class="o-field-label">اسم المحل</label><div class="o-field-value"><input class="o-input" x-model="tplForm.shop"></div></div>
                                                 <div class="o-field-row"><label class="o-field-label">حد الائتمان الافتراضي</label><div class="o-field-value"><input type="number" min="0" class="o-input" x-model="tplForm.creditDefault" placeholder="0 = بدون حد"></div></div>
                                                 <div class="o-field-row"><label class="o-field-label">البيع بالسالب</label><div class="o-field-value"><label class="d-flex align-items-center gap-2"><input type="checkbox" class="o-check" x-model="tplForm.negative"> السماح ببيع كمية أكبر من المخزون (بدون تفعيله يلزم تأكيد المدير لكل حالة)</label></div></div>
+                                                <div class="o-field-row"><label class="o-field-label">أقصى خصم للموظف %</label><div class="o-field-value"><input type="number" min="0" max="100" class="o-input" style="max-width:120px" x-model="tplForm.maxDisc" placeholder="بدون حد"><span class="small text-muted ms-2">المدير بلا حد</span></div></div>
                                                 <div class="o-field-row"><label class="o-field-label">تذكير الأقساط</label><div class="o-field-value"><textarea class="o-textarea" rows="2" x-model="tplForm.reminder"></textarea></div></div>
                                                 <div class="o-field-row"><label class="o-field-label">جهاز جاهز (صيانة)</label><div class="o-field-value"><textarea class="o-textarea" rows="2" x-model="tplForm.ready"></textarea></div></div>
                                                 <div class="o-field-row"><label class="o-field-label">رصيد العميل</label><div class="o-field-value"><textarea class="o-textarea" rows="2" x-model="tplForm.statement"></textarea></div></div>
@@ -1173,6 +1177,7 @@
                                                             <button :class="tab === 'stock' ? 'active' : ''" @click="tab = 'stock'">المخزون</button>
                                                             <button :class="tab === 'serial' ? 'active' : ''" @click="tab = 'serial'">الضمان والسيريال</button>
                                                             <button x-show="hasBranchStock && forms.product._editing" :class="tab === 'branches' ? 'active' : ''" @click="tab = 'branches'">الفروع</button>
+                                                            <button x-show="forms.product._editing" :class="tab === 'card' ? 'active' : ''" @click="tab = 'card'">كارت الصنف</button>
                                                         </div>
                                                         <div class="o-notebook-content o-inner-group cols-2" x-show="tab === 'stock'">
                                                             <div class="o-field-row"><label class="o-field-label">الكمية الحالية</label><div class="o-field-value"><input type="number" min="0" class="o-input" x-model.number="forms.product.Stock"></div></div>
@@ -1192,6 +1197,30 @@
                                                                             <template x-for="sr in serialsFor(forms.product.Code)" :key="sr.Serial">
                                                                                 <tr><td class="ltr fw-semibold" x-text="sr.Serial"></td><td><span class="badge" :class="warrantyState(sr).cls" x-text="warrantyState(sr).text"></span></td><td x-text="sr.Customer || '—'"></td><td x-text="U.date(sr.Warranty_End) || '—'"></td></tr>
                                                                             </template>
+                                                                        </tbody>
+                                                                    </table>
+                                                                </div>
+                                                            </template>
+                                                        </div>
+                                                        <div class="o-notebook-content o-table-wrap" x-show="tab === 'card'">
+                                                            <template x-if="tab === 'card' && forms.product._editing">
+                                                                <div x-data="{ get sc() { return stockCard(forms.product.Code); } }">
+                                                                    <div class="d-flex gap-3 flex-wrap small mb-2">
+                                                                        <span>رصيد أول المدة: <b x-text="U.int(sc.opening)"></b></span>
+                                                                        <span class="text-success">وارد: <b x-text="U.int(sc.totIn)"></b></span>
+                                                                        <span class="text-danger">صادر: <b x-text="U.int(sc.totOut)"></b></span>
+                                                                        <span>الرصيد الحالي: <b x-text="U.int(sc.current)"></b></span>
+                                                                    </div>
+                                                                    <table class="o-x2many o-stock-card">
+                                                                        <thead><tr><th>التاريخ</th><th>الحركة</th><th>المستند</th><th class="d-mobile-none">الطرف</th><th class="o-num-cell">وارد</th><th class="o-num-cell">صادر</th><th class="o-num-cell">الرصيد</th></tr></thead>
+                                                                        <tbody>
+                                                                            <template x-for="(m, mi) in sc.rows.slice(0, 300)" :key="mi">
+                                                                                <tr :class="m.open ? 'cursor-pointer' : ''" @click="m.open && m.open()">
+                                                                                    <td x-text="U.datetime(m.date)"></td><td x-text="m.type"></td><td class="ltr small" x-text="m.ref"></td><td class="d-mobile-none" x-text="m.party"></td>
+                                                                                    <td class="o-num-cell text-success" x-text="m.qtyIn ? U.int(m.qtyIn) : ''"></td><td class="o-num-cell text-danger" x-text="m.qtyOut ? U.int(m.qtyOut) : ''"></td><td class="o-num-cell fw-bold" x-text="U.int(m.balance)"></td>
+                                                                                </tr>
+                                                                            </template>
+                                                                            <tr x-show="!sc.rows.length"><td colspan="7" class="text-center text-muted">لا توجد حركات</td></tr>
                                                                         </tbody>
                                                                     </table>
                                                                 </div>
@@ -1275,7 +1304,7 @@
                                                                         <td class="o-num-cell" x-text="U.int(it.qty)"></td>
                                                                         <td class="o-num-cell" x-text="U.money(it.price)"></td>
                                                                         <td class="o-num-cell text-muted" x-show="isAdmin" x-text="U.money(lineCost(it))"></td>
-                                                                        <td class="o-num-cell fw-semibold" x-text="U.money(U.num(it.price) * U.num(it.qty))"></td>
+                                                                        <td class="o-num-cell fw-semibold"><span x-text="U.money(U.num(it.price) * U.num(it.qty) - U.num(it.disc))"></span><div class="small text-warning" x-show="U.num(it.disc) > 0" x-text="'خصم ' + U.money(it.disc)"></div></td>
                                                                     </tr>
                                                                 </template>
                                                             </tbody>
@@ -1283,6 +1312,9 @@
                                                         <div class="o-totals">
                                                             <table>
                                                                 <tr x-show="isAdmin"><td class="text-muted">الربح</td><td class="text-success" x-text="U.money(U.num(cr.Total) - saleCost(cr))"></td></tr>
+                                                                <tr x-show="U.num(cr.Discount) > 0"><td>قبل الخصم</td><td x-text="U.money(cr.Gross)"></td></tr>
+                                                                <tr x-show="U.num(cr.Discount) > 0"><td class="text-warning">الخصم</td><td class="text-warning" x-text="'- ' + U.money(cr.Discount)"></td></tr>
+                                                                <template x-for="(p, pi) in salePayments(cr)" :key="'pay' + pi"><tr><td class="text-muted" x-text="p.method === 'Wallet' ? 'محفظة ' + p.wallet : 'كاش'"></td><td x-text="U.money(p.amount)"></td></tr></template>
                                                                 <tr><td>المدفوع</td><td x-text="U.money(salePaid(cr))"></td></tr>
                                                                 <tr x-show="saleDue(cr) > 0"><td class="text-danger">المتبقي</td><td class="text-danger" x-text="U.money(saleDue(cr))"></td></tr>
                                                                 <tr class="grand"><td>الإجمالي</td><td x-text="U.money(cr.Total)"></td></tr>
@@ -1370,6 +1402,25 @@
                                                         </div>
                                                         <div class="o-separator">وصف العطل</div>
                                                         <p style="white-space:pre-wrap" x-text="r.Issue"></p>
+                                                        <div class="o-separator">قطع الغيار المصروفة من المخزون</div>
+                                                        <table class="o-x2many">
+                                                            <thead><tr><th>القطعة</th><th class="o-num-cell">الكمية</th><th class="o-num-cell" x-show="isAdmin">التكلفة</th><th class="d-mobile-none">صرفها</th><th></th></tr></thead>
+                                                            <tbody>
+                                                                <template x-for="pt in maintParts(r)" :key="pt.key"><tr><td x-text="pt.name"></td><td class="o-num-cell" x-text="pt.qty"></td><td class="o-num-cell" x-show="isAdmin" x-text="U.money(pt.cost * pt.qty)"></td><td class="d-mobile-none small" x-text="pt.user + ' • ' + U.date(pt.date)"></td><td><button class="btn btn-link btn-sm text-danger" x-show="isAdmin" @click="removeMaintPart(r, pt)" title="إرجاع للمخزون"><i class="fa-solid fa-rotate-left"></i></button></td></tr></template>
+                                                                <tr x-show="!maintParts(r).length"><td colspan="5" class="text-muted small">لا توجد قطع مصروفة</td></tr>
+                                                            </tbody>
+                                                        </table>
+                                                        <div class="o-x2many-add position-relative" x-show="maintStageIndex(r) < 4">
+                                                            <div class="d-flex gap-1 align-items-center"><i class="fa-solid fa-plus text-action"></i><input class="o-input" x-model="maintPartSearch" placeholder="صرف قطعة: ابحث بالاسم أو الكود..."></div>
+                                                            <div class="o-dropdown-menu" style="width:100%" x-show="maintPartResults.length">
+                                                                <template x-for="p in maintPartResults" :key="p.Code"><button class="o-dropdown-item justify-content-between" @click="addMaintPart(r, p)"><span x-text="p.Product_Name"></span><span class="small text-muted" x-text="'متاح ' + U.int(p.Stock)"></span></button></template>
+                                                            </div>
+                                                        </div>
+                                                        <div class="o-totals" x-show="isAdmin && (maintParts(r).length || r.Final_Cost)"><table>
+                                                            <tr><td>سعر الإصلاح</td><td x-text="U.money(r.Final_Cost || r.Expected_Cost)"></td></tr>
+                                                            <tr><td>تكلفة القطع</td><td class="text-danger" x-text="'- ' + U.money(r.Parts_Cost || 0)"></td></tr>
+                                                            <tr class="grand"><td>صافي ربح الإصلاح</td><td x-text="U.money(U.num(r.Final_Cost || r.Expected_Cost) - U.num(r.Parts_Cost))"></td></tr>
+                                                        </table></div>
                                                         <div class="o-separator">سجل المتابعة</div>
                                                         <div class="o-timeline">
                                                             <template x-for="(l, li) in maintLog(r)" :key="li">
@@ -1622,6 +1673,11 @@
                                     <div class="o-form-view">
                                         <!-- existing -->
                                         <template x-if="current.key && cr">
+                                            <div class="o-form-statusbar" x-show="isAdmin">
+                                                <div class="o-statusbar-buttons"><button class="btn btn-secondary btn-sm" @click="openPurchaseReturn(cr)"><i class="fa-solid fa-truck-arrow-right"></i> مرتجع للمورد</button></div>
+                                            </div>
+                                        </template>
+                                        <template x-if="current.key && cr">
                                             <div class="o-form-sheet-bg">
                                                 <div class="o-form-sheet">
                                                     <span class="o-ribbon" :class="cr.Payment_Type === 'Credit' ? 'danger' : ''" x-text="cr.Payment_Type === 'Credit' ? 'آجل' : 'مدفوعة'"></span>
@@ -1642,6 +1698,12 @@
                                                                 <tr class="grand"><td>الإجمالي</td><td x-text="U.money(cr.Total)"></td></tr>
                                                             </table></div>
                                                             <p class="text-muted" x-show="cr.Note" x-text="cr.Note"></p>
+                                                            <template x-if="purchaseReturns(cr).length">
+                                                                <div class="mt-3">
+                                                                    <div class="o-separator">مرتجعات للمورد</div>
+                                                                    <table class="o-x2many"><tbody><template x-for="pr in purchaseReturns(cr)" :key="pr.ID"><tr><td class="fw-semibold ltr" x-text="pr.Doc_No || pr.ID"></td><td x-text="U.datetime(pr.Date)"></td><td x-text="pr.Refund_Method === 'Cash' ? 'استرداد نقدي' : 'خصم من حساب المورد'"></td><td class="o-num-cell" x-text="U.money(pr.Total)"></td></tr></template></tbody></table>
+                                                                </div>
+                                                            </template>
                                                         </div>
                                                     </div>
                                                 </div>
@@ -2023,8 +2085,9 @@
                                 <div class="pos-orderlines">
                                     <template x-for="(l, i) in cart" :key="i + '|' + l.code">
                                         <div class="pos-orderline" :class="pos.selected === i ? 'selected' : ''" @click="selectLine(i)" role="button" tabindex="0">
-                                            <div class="pos-ol-top"><span class="text-truncate" x-text="l.name"></span><span class="o-num" x-text="U.money(U.num(l.price) * U.num(l.qty))"></span></div>
+                                            <div class="pos-ol-top"><span class="text-truncate" x-text="l.name"></span><span class="o-num" x-text="U.money(lineTotal(l))"></span></div>
                                             <div class="pos-ol-info"><b class="o-num" x-text="U.int(l.qty)"></b> وحدة × <span class="o-num" x-text="U.money(l.price)"></span>
+                                                <span class="badge badge-warning" x-show="U.num(l.disc) > 0" x-text="'خصم ' + U.money(l.disc)"></span>
                                                 <template x-if="l.tracked">
                                                     <button class="pos-serial-chip" :class="l.serial ? '' : 'missing'" @click.stop="openSerialPicker(i)"><i class="fa-solid fa-barcode"></i> <span class="ltr" x-text="l.serial || 'أدخل IMEI'"></span></button>
                                                 </template>
@@ -2036,6 +2099,10 @@
                                         <h3>الطلب فارغ</h3>
                                         <p>اضغط على المنتجات أو امسح الباركود لإضافتها.</p>
                                     </div>
+                                </div>
+                                <div class="pos-summary small" x-show="cartLineDisc > 0" style="padding-bottom:0">
+                                    <span class="text-muted">قبل الخصم <span class="o-num" x-text="U.money(cartGross)"></span></span>
+                                    <span class="text-warning" x-text="'خصم ' + U.money(cartLineDisc)"></span>
                                 </div>
                                 <div class="pos-summary">
                                     <span class="text-muted"><button class="btn btn-link btn-sm text-danger" x-show="cart.length" @click="clearCart()"><i class="fa-solid fa-trash-can"></i></button> الإجمالي</span>
@@ -2050,11 +2117,11 @@
                                         <button class="pos-pay" :disabled="!cart.length" @click="openCheckoutModal()"><i class="fa-solid fa-circle-chevron-left"></i> الدفع</button>
                                     </div>
                                     <div class="pos-numpad">
-                                        <template x-for="k in ['1','2','3','qty','4','5','6','price','7','8','9','del','.','0','00','back']" :key="k">
-                                            <button :class="['qty','price'].includes(k) ? 'mode' + (pos.mode === k ? ' active' : '') : ''"
-                                                @click="k === 'qty' || k === 'price' ? setNumMode(k) : k === 'del' ? (pos.selected >= 0 && removeLine(pos.selected)) : numpad(k)">
+                                        <template x-for="k in ['1','2','3','qty','4','5','6','price','7','8','9','disc','.','0','del','back']" :key="k">
+                                            <button :class="['qty','price','disc'].includes(k) ? 'mode' + (pos.mode === k ? ' active' : '') : ''"
+                                                @click="k === 'qty' || k === 'price' || k === 'disc' ? setNumMode(k) : k === 'del' ? (pos.selected >= 0 && removeLine(pos.selected)) : numpad(k)">
                                                 <template x-if="k === 'del' || k === 'back'"><i class="fa-solid" :class="k === 'del' ? 'fa-xmark text-danger' : 'fa-delete-left'" :aria-label="k === 'del' ? 'حذف السطر' : 'مسح'"></i></template>
-                                                <template x-if="k !== 'del' && k !== 'back'"><span x-text="({ qty: 'الكمية', price: 'السعر' })[k] || k"></span></template>
+                                                <template x-if="k !== 'del' && k !== 'back'"><span x-text="({ qty: 'الكمية', price: 'السعر', disc: 'خصم' })[k] || k"></span></template>
                                             </button>
                                         </template>
                                     </div>
@@ -2106,11 +2173,13 @@
                                             <button class="pos-pay-method" :class="checkout.type === 'Wallet' ? 'active' : ''" @click="setPayType('Wallet')"><i class="fa-solid fa-mobile-screen-button"></i> محفظة إلكترونية</button>
                                             <button class="pos-pay-method" :class="checkout.type === 'Credit' ? 'active' : ''" @click="setPayType('Credit')"><i class="fa-solid fa-user-clock"></i> آجل (على الحساب)</button>
                                             <button class="pos-pay-method" :class="checkout.type === 'Installment' ? 'active' : ''" @click="setPayType('Installment')"><i class="fa-solid fa-calendar-days"></i> تقسيط</button>
+                                            <button class="pos-pay-method" :class="checkout.type === 'Mixed' ? 'active' : ''" @click="setPayType('Mixed')"><i class="fa-solid fa-layer-group"></i> دفع متعدد (كاش + محفظة)</button>
                                         </div>
                                         <div class="o-card o-card-body">
                                             <div class="pos-due">
                                                 <div class="text-muted">المطلوب</div>
                                                 <div class="amount" x-text="U.money(cartTotal)"></div>
+                                                <div class="small text-warning" x-show="cartDiscount > 0" x-text="'بعد خصم ' + U.money(cartDiscount) + ' من ' + U.money(cartGross)"></div>
                                                 <div class="small text-muted" x-text="cart.length + ' صنف • ' + cartCount + ' قطعة'"></div>
                                                 <template x-if="pos.exchangeCredit > 0">
                                                     <div class="o-alert info mt-2 text-start">
@@ -2123,6 +2192,28 @@
                                                         x-text="'حد الائتمان ' + U.money(creditLimit(checkout.customer)) + ' • المديونية الحالية ' + U.money((customers.find(c => c.name === checkout.customer) || {}).debt || 0)"></div>
                                                 </template>
                                             </div>
+                                            <div class="o-field-row"><label class="o-field-label">خصم على الفاتورة</label>
+                                                <div class="o-field-value d-flex gap-1 align-items-center flex-wrap"><input type="number" min="0" class="o-input" style="max-width:120px" x-model.number="checkout.discount" @input="syncPaid()">
+                                                    <template x-for="p in [5, 10, 15]" :key="p"><button class="btn btn-light btn-sm" @click="setInvDiscountPct(p)" x-text="p + '%'"></button></template>
+                                                    <button class="btn btn-light btn-sm" x-show="checkout.discount" @click="checkout.discount = 0; syncPaid()"><i class="fa-solid fa-xmark"></i></button>
+                                                </div>
+                                            </div>
+                                            <template x-if="checkout.type === 'Mixed'">
+                                                <div class="o-card mb-2" style="padding:8px">
+                                                    <template x-for="(p, pi) in checkout.payments" :key="pi">
+                                                        <div class="d-flex gap-1 align-items-center mb-1">
+                                                            <span class="badge" :class="p.method === 'Cash' ? 'badge-success' : 'badge-info'" style="min-width:56px" x-text="p.method === 'Cash' ? 'كاش' : 'محفظة'"></span>
+                                                            <select class="o-select" x-show="p.method === 'Wallet'" x-model="p.wallet" :class="!p.wallet ? 'o-required' : ''"><option value="">-- المحفظة --</option><template x-for="w in dynamicWallets" :key="w.name"><option :value="w.name" x-text="w.name" :selected="w.name === p.wallet"></option></template></select>
+                                                            <input type="number" min="0" class="o-input" style="max-width:130px" x-model.number="p.amount">
+                                                            <button class="btn btn-link btn-sm text-danger" x-show="pi > 1" @click="checkout.payments.splice(pi, 1)"><i class="fa-solid fa-xmark"></i></button>
+                                                        </div>
+                                                    </template>
+                                                    <div class="d-flex justify-content-between align-items-center mt-1">
+                                                        <button class="btn btn-link btn-sm" @click="addMixedWallet()"><i class="fa-solid fa-plus"></i> محفظة أخرى</button>
+                                                        <span class="small fw-bold" :class="Math.abs(mixedPaid - cartTotal) < 0.01 ? 'text-success' : 'text-danger'" x-text="Math.abs(mixedPaid - cartTotal) < 0.01 ? 'المجموع مطابق' : 'المتبقي ' + U.money(cartTotal - mixedPaid)"></span>
+                                                    </div>
+                                                </div>
+                                            </template>
                                             <div class="o-field-row"><label class="o-field-label">العميل <span class="text-danger" x-show="checkout.type === 'Credit' || checkout.type === 'Installment'">*</span></label>
                                                 <div class="o-field-value"><input class="o-input" list="dl-customers" :class="(checkout.type === 'Credit' || checkout.type === 'Installment') && !checkout.customer ? 'o-required' : ''" x-model="checkout.customer" placeholder="عميل نقدي"></div>
                                             </div>
@@ -2153,7 +2244,7 @@
                                                     </table></div>
                                                 </div>
                                             </template>
-                                            <label class="d-flex align-items-center gap-2 mt-3" x-show="checkout.type === 'Cash' || checkout.type === 'Wallet'">
+                                            <label class="d-flex align-items-center gap-2 mt-3" x-show="checkout.type === 'Cash' || checkout.type === 'Wallet' || checkout.type === 'Mixed'">
                                                 <input type="checkbox" class="o-check" x-model="checkout.updateCashOrWallet"> إضافة المبلغ للدرج/المحفظة تلقائياً
                                             </label>
                                             <button class="btn btn-primary btn-lg btn-block mt-4" style="min-height:56px;font-size:18px" :disabled="loading" @click="confirmSale()">
@@ -2184,6 +2275,7 @@
                                         </template>
                                     </table>
                                     <div class="o-totals"><table>
+                                        <tr x-show="pos.lastOrder.discount > 0"><td>الخصم</td><td x-text="'- ' + U.money(pos.lastOrder.discount)"></td></tr>
                                         <tr class="grand"><td>الإجمالي</td><td x-text="U.money(pos.lastOrder.total)"></td></tr>
                                         <tr><td>طريقة الدفع</td><td x-text="PAY_LABELS[pos.lastOrder.checkout.type]"></td></tr>
                                         <tr x-show="pos.lastOrder.checkout.customer"><td>العميل</td><td x-text="pos.lastOrder.checkout.customer"></td></tr>
@@ -2420,6 +2512,28 @@
                 </div>
                 <div class="o-dialog-footer">
                     <button type="submit" class="btn btn-primary" :disabled="loading">حفظ</button>
+                    <button type="button" class="btn btn-secondary" @click="closeDialog()">إلغاء</button>
+                </div>
+            </form>
+        </div>
+    </template>
+
+    <!-- Purchase return -->
+    <template x-if="dialog === 'purReturn'">
+        <div class="o-dialog-backdrop" @click.self="closeDialog()">
+            <form class="o-dialog" @submit.prevent="submitPurchaseReturn()">
+                <div class="o-dialog-header"><h4>مرتجع مشتريات للمورد</h4><button type="button" class="btn btn-link btn-icon" @click="closeDialog()"><i class="fa-solid fa-xmark"></i></button></div>
+                <div class="o-dialog-body">
+                    <div class="o-table-wrap"><table class="o-x2many">
+                        <thead><tr><th>الصنف</th><th class="o-num-cell">المشترى</th><th class="o-num-cell">المتاح</th><th class="o-num-cell">سعر الشراء</th><th class="o-num-cell" style="width:100px">المرتجع</th></tr></thead>
+                        <tbody><template x-for="l in purRetForm.lines" :key="l.code"><tr><td x-text="l.name"></td><td class="o-num-cell" x-text="l.bought"></td><td class="o-num-cell" x-text="l.max"></td><td class="o-num-cell" x-text="U.money(l.cost)"></td><td><input type="number" min="0" :max="l.max" class="o-input text-end" x-model.number="l.qty" :disabled="!l.max"></td></tr></template></tbody>
+                    </table></div>
+                    <div class="o-field-row mt-2"><label class="o-field-label">طريقة الاسترداد</label><div class="o-field-value"><select class="o-select" x-model="purRetForm.refundMethod"><option value="Debt" :selected="purRetForm.refundMethod === 'Debt'">خصم من حساب المورد</option><option value="Cash" :selected="purRetForm.refundMethod === 'Cash'">استرداد نقدي للدرج</option></select></div></div>
+                    <div class="o-field-row"><label class="o-field-label">السبب</label><div class="o-field-value"><input class="o-input" x-model="purRetForm.reason"></div></div>
+                    <div class="o-totals"><table><tr class="grand"><td>قيمة المرتجع</td><td x-text="U.money(purRetTotal)"></td></tr></table></div>
+                </div>
+                <div class="o-dialog-footer">
+                    <button type="submit" class="btn btn-primary" :disabled="loading || !purRetTotal">تسجيل المرتجع</button>
                     <button type="button" class="btn btn-secondary" @click="closeDialog()">إلغاء</button>
                 </div>
             </form>

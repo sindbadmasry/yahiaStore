@@ -218,7 +218,8 @@
         openReturn(s, exchange = false) {
             const lines = this.saleItems(s).map(it => {
                 const max = Math.max(0, U.num(it.qty) - this.returnedQty(s, it.code));
-                return { code: it.code, name: it.name || (this.invByCode(it.code) || {}).Product_Name || it.code, price: U.num(it.price), sold: U.num(it.qty), max, qty: 0, serial: it.serial || '' };
+                const unit = U.num(it.qty) ? Math.round(this.saleLineNet(s, it) / U.num(it.qty) * 100) / 100 : U.num(it.price);
+                return { code: it.code, name: it.name || (this.invByCode(it.code) || {}).Product_Name || it.code, price: unit, sold: U.num(it.qty), max, qty: 0, serial: it.serial || '' };
             });
             if (!lines.some(l => l.max > 0)) return this.showToast('تم إرجاع كل أصناف هذه الفاتورة بالفعل', 'warning');
             const due = this.saleDue(s);
@@ -513,8 +514,8 @@
             return Array.from(by.values()).sort((a, b) => a.date.localeCompare(b.date));
         },
         reminderText(x) { return this.fillTpl('reminder', { name: x.customer, amount: U.money(x.amount), date: U.date(x.date), count: x.count }); },
-        tplForm: { reminder: '', ready: '', statement: '', shop: '', creditDefault: '', negative: false },
-        loadTplForm() { this.tplForm = { reminder: this.tpl('reminder'), ready: this.tpl('ready'), statement: this.tpl('statement'), shop: this.shopName, creditDefault: this.cfg('credit_default', ''), negative: [true, 'true', 1, '1'].includes(this.cfg('allow_negative_stock', false)) }; },
+        tplForm: { reminder: '', ready: '', statement: '', shop: '', creditDefault: '', negative: false, maxDisc: '' },
+        loadTplForm() { this.tplForm = { reminder: this.tpl('reminder'), ready: this.tpl('ready'), statement: this.tpl('statement'), shop: this.shopName, creditDefault: this.cfg('credit_default', ''), negative: [true, 'true', 1, '1'].includes(this.cfg('allow_negative_stock', false)), maxDisc: this.cfg('max_discount_pct', '') }; },
         async saveTemplates() {
             const f = this.tplForm;
             await this.setCfg('tpl_reminder', f.reminder);
@@ -522,6 +523,7 @@
             await this.setCfg('tpl_statement', f.statement);
             await this.setCfg('shop_name', f.shop);
             await this.setCfg('allow_negative_stock', !!f.negative);
+            await this.setCfg('max_discount_pct', f.maxDisc === '' ? '' : U.num(f.maxDisc));
             await this.setCfg('credit_default', f.creditDefault === '' ? '' : U.num(f.creditDefault), 'تم حفظ الإعدادات');
         },
 
@@ -646,6 +648,80 @@
         },
         openReturnRec(r) { this.openForm('return', r, { _key: r.ID }); },
         openCountRec(r) { this.openForm('count', r, { _key: r.ID }); },
-        openTransferRec(r) { this.openForm('transfer', r, { _key: r.ID }); }
+        openTransferRec(r) { this.openForm('transfer', r, { _key: r.ID }); },
+
+        // =================================================================
+        // Stock card: every movement of a product with the running balance
+        // =================================================================
+        stockCard(code) {
+            code = String(code);
+            const rows = [];
+            const add = (date, type, ref, qtyIn, qtyOut, party, open) => rows.push({ date, type, ref, qtyIn, qtyOut, party: party || '', open });
+            const qOf = (items) => U.sum((items || []).filter(it => String(it.code) === code), it => it.qty);
+            (this.data.Purchases || []).forEach(p => { const q = qOf(U.parseJSON(p.Items || p.Items_JSON, [])); if (q) add(p.Date, 'شراء', p.Doc_No || p.ID, q, 0, this.supplierName(p), () => this.openPurchase(p)); });
+            (this.data.PurchaseReturns || []).forEach(r => { const q = qOf(U.parseJSON(r.Items_JSON, [])); if (q) add(r.Date, 'مرتجع مشتريات', r.Doc_No || r.ID, 0, q, r.Supplier_Name); });
+            [...(this.data.Sales || []), ...(this.data.VoidedSales || [])].forEach(s => {
+                const q = qOf(this.saleItems(s));
+                if (!q) return;
+                add(s.Date, 'بيع', this.saleRef(s), 0, q, s.Customer || 'عميل نقدي', () => this.openSale(s));
+                if (s.Voided) add(s.Voided_At, 'إلغاء فاتورة', this.saleRef(s), q, 0, s.Voided_By, () => this.openSale(s));
+            });
+            (this.data.Returns || []).forEach(r => { const q = qOf(U.parseJSON(r.Items_JSON, [])); if (q) add(r.Date, 'مرتجع مبيعات', this.docRef(r), q, 0, r.Customer || '', () => this.openReturnRec(r)); });
+            (this.data.Maintenance || []).forEach(m => U.parseJSON(m.Parts_JSON, []).forEach(pt => { if (String(pt.code) === code) add(pt.date, 'صرف صيانة', m.ID, 0, U.num(pt.qty), m.Client_Name, () => this.openMaintenance(m)); }));
+            (this.data.StockCounts || []).forEach(c => {
+                if (!c.Applied) return;
+                U.parseJSON(c.Lines_JSON, []).forEach(l => { if (String(l.code) === code && U.num(l.diff)) add(c.Date, 'تسوية جرد', c.ID, Math.max(0, U.num(l.diff)), Math.max(0, -U.num(l.diff)), c.User, () => this.openCountRec(c)); });
+            });
+            rows.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+            const item = this.invByCode(code);
+            const current = item ? U.num(item.Stock) : 0;
+            const opening = current - U.sum(rows, r => r.qtyIn - r.qtyOut);
+            let bal = opening;
+            rows.forEach(r => { bal += r.qtyIn - r.qtyOut; r.balance = bal; });
+            return { rows: rows.reverse(), opening, current, totIn: U.sum(rows, r => r.qtyIn), totOut: U.sum(rows, r => r.qtyOut) };
+        },
+
+        // =================================================================
+        // Purchase returns (to the supplier)
+        // =================================================================
+        purRetForm: { purchaseId: '', lines: [], refundMethod: 'Debt', reason: '' },
+        purReturnedQty(p, code) {
+            return U.sum((this.data.PurchaseReturns || []).filter(r => String(r.Purchase_ID) === String(p.ID)), r => U.sum(U.parseJSON(r.Items_JSON, []), it => String(it.code) === String(code) ? it.qty : 0));
+        },
+        purchaseReturns(p) { return (this.data.PurchaseReturns || []).filter(r => String(r.Purchase_ID) === String(p.ID)); },
+        openPurchaseReturn(p) {
+            const lines = U.parseJSON(p.Items || p.Items_JSON, []).map(it => ({ code: it.code, name: it.name || (this.invByCode(it.code) || {}).Product_Name || it.code, cost: U.num(it.cost), bought: U.num(it.qty), max: Math.max(0, U.num(it.qty) - this.purReturnedQty(p, it.code)), qty: 0 }));
+            if (!lines.some(l => l.max > 0)) return this.showToast('تم إرجاع كل أصناف هذه الفاتورة', 'warning');
+            this.purRetForm = { purchaseId: p.ID, lines, refundMethod: p.Payment_Type === 'Credit' ? 'Debt' : 'Cash', reason: '' };
+            this.openDialog('purReturn');
+        },
+        get purRetTotal() { return U.sum(this.purRetForm.lines, l => U.num(l.qty) * U.num(l.cost)); },
+        async submitPurchaseReturn() {
+            const f = this.purRetForm;
+            if (f.lines.some(l => U.num(l.qty) > l.max)) return this.showToast('الكمية أكبر من المتاح للإرجاع', 'error');
+            const items = f.lines.filter(l => U.num(l.qty) > 0).map(l => ({ code: l.code, name: l.name, qty: U.num(l.qty), cost: l.cost }));
+            if (!items.length) return this.showToast('حدد كمية مرتجعة', 'error');
+            const res = await this.callApi('returnPurchase', { purchaseId: f.purchaseId, items, refundMethod: f.refundMethod, reason: f.reason });
+            if (res && res.success) { this.closeDialog(); this.showToast('تم تسجيل مرتجع المشتريات بقيمة ' + U.money(res.total)); }
+            else this.showToast((res && res.error) || 'تعذر تسجيل المرتجع', 'error');
+        },
+
+        // =================================================================
+        // Maintenance: spare parts taken from stock
+        // =================================================================
+        maintParts(r) { return U.parseJSON(r && r.Parts_JSON, []) || []; },
+        maintPartSearch: '',
+        get maintPartResults() {
+            const q = String(this.maintPartSearch || '').trim().toLowerCase();
+            if (!q) return [];
+            return (this.data.Inventory || []).filter(p => String(p.Code).toLowerCase().includes(q) || String(p.Product_Name || '').toLowerCase().includes(q)).slice(0, 8);
+        },
+        async addMaintPart(r, p) {
+            this.maintPartSearch = '';
+            await this.apiWrite('addMaintPart', { id: r.ID, code: p.Code, qty: 1 }, 'تم صرف القطعة من المخزون', 'تعذر صرف القطعة');
+        },
+        removeMaintPart(r, part) {
+            this.showConfirm('إرجاع ' + part.name + ' للمخزون وحذفها من الطلب؟', () => this.apiWrite('removeMaintPart', { id: r.ID, key: part.key }, 'تمت إعادة القطعة للمخزون', 'تعذر الإرجاع'));
+        }
     };
 })();

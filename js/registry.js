@@ -13,7 +13,7 @@ window.APPS = [
     { id: 'maintenance', name: 'الصيانة', icon: 'fa-screwdriver-wrench', color: '#3E87C4', menus: [{ action: 'maintenance.requests', label: 'طلبات الصيانة' }] },
     { id: 'customers', name: 'العملاء', icon: 'fa-address-book', color: '#E26B6B', admin: true, menus: [{ action: 'customers.list', label: 'العملاء' }] },
     { id: 'installments', name: 'الأقساط', icon: 'fa-hand-holding-dollar', color: '#1AA39A', admin: true, menus: [{ action: 'installments.due', label: 'الاستحقاقات' }, { action: 'installments.contracts', label: 'العقود' }] },
-    { id: 'purchases', name: 'المشتريات', icon: 'fa-truck-fast', color: '#E8913A', admin: true, menus: [{ action: 'purchases.invoices', label: 'فواتير المشتريات' }, { action: 'purchases.suppliers', label: 'الموردون' }] },
+    { id: 'purchases', name: 'المشتريات', icon: 'fa-truck-fast', color: '#E8913A', admin: true, menus: [{ action: 'purchases.invoices', label: 'فواتير المشتريات' }, { action: 'purchases.returns', label: 'المرتجعات' }, { action: 'purchases.suppliers', label: 'الموردون' }] },
     { id: 'wallets', name: 'المحافظ', icon: 'fa-wallet', color: '#2D9C5A', menus: [{ action: 'wallets.quick', label: 'عملية سريعة' }, { action: 'wallets.list', label: 'المحافظ' }, { action: 'wallets.transactions', label: 'الحركات' }, { action: 'wallets.report', label: 'التقارير' }] },
     { id: 'accounting', name: 'المحاسبة', icon: 'fa-scale-balanced', color: '#5A6ACF', admin: true, menus: [{ action: 'accounting.overview', label: 'الخزينة' }, { action: 'accounting.journal', label: 'دفتر اليومية' }, { action: 'accounting.expenses', label: 'المصروفات' }, { action: 'accounting.shifts', label: 'الورديات' }] },
     { id: 'reports', name: 'التقارير', icon: 'fa-chart-pie', color: '#B5527F', admin: true, menus: [{ action: 'reports.profit', label: 'الأرباح' }, { action: 'reports.products', label: 'تحليل المنتجات' }, { action: 'reports.sellers', label: 'البائعون والعمولات' }] },
@@ -477,6 +477,22 @@ window.RegistryMixin = {
                 },
                 open: r => app.openPurchase(r),
                 create: { label: 'جديد', fn: () => app.newPurchase() }
+            },
+            {
+                id: 'purchases.returns', app: 'purchases', title: 'مرتجعات المشتريات', views: ['list'],
+                records: () => app.data.PurchaseReturns || [],
+                searchFields: ['ID', 'Doc_No', 'Supplier_Name', 'Reason', 'User'],
+                dateField: 'Date',
+                defaultSort: { key: 'Date', dir: 'desc' },
+                columns: [
+                    { key: 'ref', label: 'الرقم', value: r => r.Doc_No || r.ID, cls: 'fw-semibold' },
+                    { key: 'Date', label: 'التاريخ', type: 'datetime' },
+                    { key: 'Supplier_Name', label: 'المورد' },
+                    { key: 'pur', label: 'فاتورة الشراء', value: r => { const p = (app.data.Purchases || []).find(x => x.ID === r.Purchase_ID); return p ? (p.Doc_No || p.ID) : r.Purchase_ID; }, mobile: false },
+                    { key: 'method', label: 'الاسترداد', type: 'badge', badge: r => r.Refund_Method === 'Cash' ? { text: 'نقدي', cls: 'badge-success' } : { text: 'خصم من الحساب', cls: 'badge-info' } },
+                    money('Total', 'القيمة', { value: r => U.num(r.Total) })
+                ],
+                open: r => { const p = (app.data.Purchases || []).find(x => x.ID === r.Purchase_ID); if (p) app.openPurchase(p); }
             },
             {
                 id: 'purchases.suppliers', app: 'purchases', title: 'الموردون', views: ['kanban', 'list'],
