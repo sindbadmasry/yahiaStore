@@ -1,24 +1,23 @@
 {
-  "name": "STEP",
-  "short_name": "STEP",
-  "description": "تطبيق STEP لإدارة المخزن والصيانة والمحافظ",
-  "start_url": "https://sindbadmasry.github.io/yahiaStore/",
+  "name": "2M ERP — STEP",
+  "short_name": "2M ERP",
+  "description": "تطبيق STEP لإدارة المخزن والمبيعات والصيانة والأقساط والمحافظ",
+  "lang": "ar",
+  "dir": "rtl",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#3b82f6",
-  "orientation": "portrait-primary",
+  "background_color": "#f6f3f6",
+  "theme_color": "#714B67",
+  "orientation": "any",
   "icons": [
-    {
-      "src": "icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any maskable"
-    },
-    {
-      "src": "icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any maskable"
-    }
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "نقطة البيع", "url": "./#/pos" },
+    { "name": "الصيانة", "url": "./#/maintenance" }
   ]
 }
