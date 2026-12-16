@@ -3,7 +3,7 @@
    - index.html / navigations: network-first, fallback to cache (so updates arrive).
    - Firebase (Auth / Firestore) & non-GET requests: never cached here;
      Firestore keeps its own offline copy in IndexedDB. */
-const CACHE_NAME = 'step-v8.1.0';
+const CACHE_NAME = 'step-v8.1.1';
 const APP_SHELL = [
   './',
   './index.html',
@@ -66,6 +66,17 @@ self.addEventListener('fetch', event => {
     return;
   }
 
+  // App code (js/css): network first (revalidated, so a new release is picked up at once), cache when offline.
+  if (/\.(js|css)$/.test(url.pathname)) {
+    event.respondWith(
+      fetch(req, { cache: 'no-cache' })
+        .then(res => { if (res.ok) { const copy = res.clone(); caches.open(CACHE_NAME).then(c => c.put(req, copy)); } return res; })
+        .catch(() => caches.match(req, { ignoreSearch: true }))
+    );
+    return;
+  }
+
+  // Fonts, icons, images: cache first.
   event.respondWith(
     caches.match(req, { ignoreSearch: true }).then(cached => cached || fetch(req).then(res => {
       if (res.ok) { const copy = res.clone(); caches.open(CACHE_NAME).then(c => c.put(req, copy)); }

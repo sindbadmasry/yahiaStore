@@ -28,7 +28,15 @@ function erpApp() {
         },
         registerServiceWorker() {
             if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
-            navigator.serviceWorker.register('./sw.js').then(reg => {
+            // a new version took over: reload once so the page and its code match
+            const hadController = !!navigator.serviceWorker.controller;
+            let reloading = false;
+            navigator.serviceWorker.addEventListener('controllerchange', () => {
+                if (!hadController || reloading) return;
+                reloading = true; location.reload();
+            });
+            navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(reg => {
+                reg.update().catch(() => { });
                 reg.addEventListener('updatefound', () => {
                     const w = reg.installing;
                     if (!w) return;
