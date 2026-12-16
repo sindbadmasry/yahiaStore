@@ -48,11 +48,11 @@ service cloud.firestore {
     // Ledgers: appended by staff, changed afterwards only by an administrator (void / reversal).
     match /{table}/{id} {
       allow read: if active() && (table in ['Sales', 'Returns', 'Purchases', 'Expenses', 'Wallets', 'InstPayments',
-                                           'SupplierPayments', 'WalletChecks', 'StockCounts', 'Transfers', 'MaintLog']);
+                                           'SupplierPayments', 'WalletChecks', 'StockCounts', 'Transfers', 'MaintLog', 'PurchaseReturns']);
       allow create: if active() && (table in ['Sales', 'Returns', 'Purchases', 'Expenses', 'Wallets', 'InstPayments',
-                                             'SupplierPayments', 'WalletChecks', 'StockCounts', 'Transfers', 'MaintLog']);
+                                             'SupplierPayments', 'WalletChecks', 'StockCounts', 'Transfers', 'MaintLog', 'PurchaseReturns']);
       allow update: if (table in ['Sales', 'Returns', 'Purchases', 'Expenses', 'Wallets', 'InstPayments',
-                                  'SupplierPayments', 'WalletChecks', 'StockCounts', 'Transfers', 'MaintLog'])
+                                  'SupplierPayments', 'WalletChecks', 'StockCounts', 'Transfers', 'MaintLog', 'PurchaseReturns'])
                     && (admin() || (active() && numbering()));
     }
 
@@ -70,10 +70,10 @@ service cloud.firestore {
       allow update: if admin() || (active() && changes(['Name', 'Last_Check', 'Last_Actual']));
     }
 
-    // Settings and configuration: administrators; staff move the cash drawer only.
+    // Settings and configuration: administrators; staff move the cash drawers only (Shop_Cash, Shop_Cash|<branch>).
     match /Settings/{id} {
       allow read: if active();
-      allow create, update: if admin() || (active() && id == 'Shop_Cash');
+      allow create, update: if admin() || (active() && (id == 'Shop_Cash' || id.matches('Shop_Cash%7C.*')));
     }
     match /Config/{id} {
       allow read: if active();

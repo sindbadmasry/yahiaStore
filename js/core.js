@@ -2,7 +2,7 @@
    Core: state, embedded server bridge (Firebase), auth, live sync,
    navigation (with browser/Android back support), dialogs, notifications.
    ===================================================================== */
-const APP_VERSION = '8.2.0';
+const APP_VERSION = '8.3.0';
 const EMPTY_DATA = () => { const d = { VoidedSales: [] }; Server.TABLES.forEach(t => { d[t] = []; }); return d; };
 
 window.CoreMixin = {
@@ -98,13 +98,17 @@ window.CoreMixin = {
         if (t.VoidedSales.length) t.Sales = t.Sales.filter(s => !s.Voided);
         if (t.Installments.some(c => c.Voided)) t.Installments = t.Installments.filter(c => !c.Voided);
         this.data = t;
-        const cash = (this.data.Settings || []).find(s => s.Key === 'Shop_Cash');
-        this.shopCash = cash ? Number(cash.Value || 0) : 0;
+        this.shopCash = this.cashOf(this.currentStore);
         this.pendingSync = ev.pending;
         this.dataVersion++;
         if (ev.loaded && !ev.offline) this.lastSync = new Date();
         if (this.loadingData && ev.loaded) { this.loadingData = false; this.loadingCount = Math.max(0, this.loadingCount - 1); this.loading = this.loadingCount > 0; }
     },
+    /** Cash drawer of a store (the main store keeps the historical Shop_Cash key). */
+    cashKey(store) { return (!store || store === 'الرئيسي') ? 'Shop_Cash' : 'Shop_Cash|' + store; },
+    cashOf(store) { const k = this.cashKey(store); const r = (this.data.Settings || []).find(s => s.Key === k); return r ? Number(r.Value || 0) : 0; },
+    get cashByStore() { return (this.data.Settings || []).filter(s => /^Shop_Cash/.test(s.Key)).map(s => ({ store: s.Key === 'Shop_Cash' ? 'الرئيسي' : s.Key.slice(10), value: Number(s.Value || 0) })); },
+    get totalCash() { return this.cashByStore.reduce((t, x) => t + x.value, 0); },
     loadingData: false,
     startLiveData() {
         this.loadingData = true; this.loadingCount++; this.loading = true;
@@ -123,7 +127,7 @@ window.CoreMixin = {
         window.addEventListener('online', () => { this.isOnline = true; this.showToast('عاد الاتصال — تتم المزامنة تلقائياً'); });
         window.addEventListener('offline', () => { this.isOnline = false; this.showToast('أنت الآن في وضع عدم الاتصال — العمليات تُحفظ على الجهاز', 'warning'); });
         window.addEventListener('popstate', (e) => this.onPopState(e));
-        this.$watch('currentStore', v => localStorage.setItem('2m_store', v));
+        this.$watch('currentStore', v => { localStorage.setItem('2m_store', v); this.shopCash = this.cashOf(v); });
         Server.onLateError = msg => this.showToast('لم تُحفظ عملية على الخادم: ' + msg, 'error');
 
         // optimistic start with the last session while Firebase restores the login

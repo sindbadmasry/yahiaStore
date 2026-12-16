@@ -3,8 +3,8 @@
    handled by the embedded server (js/server.js).
    ===================================================================== */
 (function () {
-    const PAY_LABELS = { Cash: 'كاش', Wallet: 'محفظة', Credit: 'آجل', Installment: 'تقسيط' };
-    const PAY_BADGES = { Cash: 'badge-success', Wallet: 'badge-info', Credit: 'badge-danger', Installment: 'badge-warning' };
+    const PAY_LABELS = { Cash: 'كاش', Wallet: 'محفظة', Credit: 'آجل', Installment: 'تقسيط', Mixed: 'متعدد' };
+    const PAY_BADGES = { Cash: 'badge-success', Wallet: 'badge-info', Credit: 'badge-danger', Installment: 'badge-warning', Mixed: 'badge-brand' };
     let invIndexCache = { v: -1, map: new Map() };
 
     window.DomainMixin = {
@@ -137,8 +137,8 @@
             (this.data.Sales || []).forEach(s => {
                 this.saleItems(s).forEach(it => {
                     if (String(it.code) === String(code)) {
-                        qty += U.num(it.qty); revenue += U.num(it.price) * U.num(it.qty);
-                        profit += (U.num(it.price) - this.lineCost(it)) * U.num(it.qty);
+                        qty += U.num(it.qty); revenue += this.saleLineNet(s, it);
+                        profit += this.saleLineNet(s, it) - this.lineCost(it) * U.num(it.qty);
                         lines.push({ date: s.Date, qty: it.qty, price: it.price, customer: s.Customer || 'عميل نقدي', user: s.User || s.auditUser || '', sale: s });
                     }
                 });
@@ -177,6 +177,15 @@
         saleRef(s) { return s.Doc_No || this.saleKey(s); },
         docRef(r) { return r.Doc_No || r.ID || r.Invoice_ID || ('#' + (r._i + 1)); },
         /** Unit cost of a sold line: the cost saved at the time of sale (older invoices: today's cost). */
+        /** Net revenue of a sold line: after its own discount and its share of the invoice discount. */
+        saleLineNet(s, it) {
+            const own = U.num(it.price) * U.num(it.qty) - U.num(it.disc);
+            const invDisc = U.num(s && s.Invoice_Discount);
+            if (!invDisc) return own;
+            const all = U.sum(this.saleItems(s), x => U.num(x.price) * U.num(x.qty) - U.num(x.disc));
+            return all > 0 ? own - invDisc * own / all : own;
+        },
+        salePayments(s) { return U.parseJSON(s && s.Payments_JSON, []) || []; },
         lineCost(it) { if (it.cost !== undefined && it.cost !== '') return U.num(it.cost); const inv = this.invByCode(it.code); return inv ? U.num(inv.Cost_Price) : 0; },
         payBadge(t) { return { text: PAY_LABELS[t] || t || '—', cls: PAY_BADGES[t] || '' }; },
         get todaySalesInvoices() { const t = U.today(); return (this.data.Sales || []).filter(s => U.toDayKey(s.Date) === t).reverse(); },
@@ -200,7 +209,7 @@
         // =================================================================
         cart: [],
         pos: { category: 'all', search: '', selected: -1, mode: 'qty', buffer: '', screen: 'products', mobileView: 'products', lastOrder: null, exchangeCredit: 0 },
-        checkout: { customer: '', type: 'Cash', paid: '', walletName: '', updateCashOrWallet: true, months: 1, downpaymentType: 'Cash', interestRate: 0, installmentDurationType: 'Monthly', previewInstAmount: 0 },
+        checkout: { customer: '', type: 'Cash', paid: '', walletName: '', updateCashOrWallet: true, months: 1, downpaymentType: 'Cash', interestRate: 0, installmentDurationType: 'Monthly', previewInstAmount: 0, discount: 0, payments: [] },
         openPos(replace = false) { this.pos.screen = 'products'; this._pushNav({ screen: 'pos', app: 'pos', stack: [] }, replace); },
         get posCategories() { return U.uniq((this.data.Inventory || []).map(i => i.Category || 'صنف عام')); },
         get filteredInventoryPOS() {
@@ -211,7 +220,19 @@
                 return matchSearch && matchCat;
             }).slice(0, 300);
         },
-        get cartTotal() { return this.cart.reduce((sum, item) => sum + (U.num(item.price) * U.num(item.qty)), 0); },
+        get cartGross() { return this.cart.reduce((sum, item) => sum + (U.num(item.price) * U.num(item.qty)), 0); },
+        get cartLineDisc() { return this.cart.reduce((sum, item) => sum + U.num(item.disc), 0); },
+        get cartDiscount() { return this.cartLineDisc + U.num(this.checkout.discount); },
+        get cartTotal() { return Math.max(0, Math.round((this.cartGross - this.cartDiscount) * 100) / 100); },
+        lineTotal(l) { return U.num(l.price) * U.num(l.qty) - U.num(l.disc); },
+        setInvDiscountPct(p) { this.checkout.discount = Math.round((this.cartGross - this.cartLineDisc) * p) / 100; this.syncPaid(); },
+        syncPaid() {
+            const c = this.checkout;
+            if (c.type === 'Cash' || c.type === 'Wallet') c.paid = this.cartTotal;
+            if (c.type === 'Mixed' && c.payments.length) { const others = U.sum(c.payments.slice(1), p => p.amount); c.payments[0].amount = Math.max(0, Math.round((this.cartTotal - others) * 100) / 100); }
+        },
+        get mixedPaid() { return U.sum(this.checkout.payments || [], p => p.amount); },
+        addMixedWallet() { this.checkout.payments.push({ method: 'Wallet', wallet: '', amount: 0 }); },
         get cartCount() { return this.cart.reduce((s, i) => s + U.num(i.qty), 0); },
         addToCart(item) {
             const avail = this.availableQty(item);
@@ -253,7 +274,7 @@
             if (key === 'back') {
                 if (!this.pos.buffer) {
                     if (this.pos.mode === 'qty') { this.cart.splice(this.pos.selected, 1); this.pos.selected = Math.min(this.pos.selected, this.cart.length - 1); return; }
-                    this.pos.buffer = String(line.price);
+                    this.pos.buffer = String(this.pos.mode === 'disc' ? U.num(line.disc) : line.price);
                 }
                 this.pos.buffer = this.pos.buffer.slice(0, -1);
             } else if (key === '+/-') {
@@ -267,19 +288,25 @@
                 if (line.tracked && v > 1) { this.pos.buffer = '1'; line.qty = 1; return this.showToast('الأجهزة ذات الرقم التسلسلي تُضاف كل جهاز في سطر', 'warning'); }
                 if (v > U.num(line.max) && !(this.isAdmin || [true, 'true', 1, '1'].includes(this.cfg('allow_negative_stock', false)))) { this.showToast('الكمية تتجاوز المخزون المتاح (' + line.max + ')', 'warning'); this.pos.buffer = String(line.max); line.qty = U.num(line.max); return; }
                 line.qty = v;
+            } else if (this.pos.mode === 'disc') {
+                const max = U.num(line.price) * U.num(line.qty);
+                if (v > max) { this.pos.buffer = String(max); line.disc = max; return this.showToast('الخصم لا يتجاوز قيمة السطر', 'warning'); }
+                line.disc = v;
             } else line.price = v;
         },
         removeLine(i) { this.cart.splice(i, 1); this.pos.selected = Math.min(this.pos.selected, this.cart.length - 1); },
-        clearCart() { if (this.cart.length) this.showConfirm('إلغاء الطلب الحالي وتفريغ السلة؟', () => { this.cart = []; this.pos.selected = -1; this.pos.exchangeCredit = 0; }); },
+        clearCart() { if (this.cart.length) this.showConfirm('إلغاء الطلب الحالي وتفريغ السلة؟', () => { this.cart = []; this.pos.selected = -1; this.pos.exchangeCredit = 0; this.checkout.discount = 0; }); },
         openCheckoutModal() {
             this.cart = this.cart.filter(l => U.num(l.qty) > 0);
             if (!this.cart.length) return;
-            this.checkout = { customer: this.checkout.customer || '', type: 'Cash', paid: this.cartTotal, walletName: '', updateCashOrWallet: true, months: 1, downpaymentType: 'Cash', interestRate: 0, installmentDurationType: 'Monthly', previewInstAmount: 0 };
+            this.checkout = { customer: this.checkout.customer || '', type: 'Cash', paid: 0, walletName: '', updateCashOrWallet: true, months: 1, downpaymentType: 'Cash', interestRate: 0, installmentDurationType: 'Monthly', previewInstAmount: 0, discount: 0, payments: [] };
+            this.checkout.paid = this.cartTotal;
             this.pos.screen = 'payment';
         },
         setPayType(t) {
             this.checkout.type = t;
             if (t === 'Cash' || t === 'Wallet') this.checkout.paid = this.cartTotal;
+            if (t === 'Mixed') this.checkout.payments = [{ method: 'Cash', amount: this.cartTotal }, { method: 'Wallet', wallet: '', amount: 0 }];
             if (t === 'Credit' || t === 'Installment') this.checkout.paid = 0;
             this.checkout.previewInstAmount = 0;
         },
@@ -305,6 +332,11 @@
             const c = this.checkout;
             if ((c.type === 'Installment' || c.type === 'Credit') && !c.customer) return this.showToast('اسم العميل إلزامي في حالة البيع الآجل أو التقسيط', 'error');
             if ((c.type === 'Wallet' || (c.type === 'Installment' && U.num(c.paid) > 0 && c.downpaymentType === 'Wallet')) && !c.walletName) return this.showToast('يرجى تحديد المحفظة الإلكترونية المستلمة', 'error');
+            if (c.type === 'Mixed') {
+                c.payments = c.payments.filter(p => U.num(p.amount) > 0);
+                if (c.payments.some(p => p.method === 'Wallet' && !p.wallet)) return this.showToast('حدد المحفظة لكل دفعة محفظة', 'error');
+                if (Math.abs(this.mixedPaid - this.cartTotal) > 0.009) return this.showToast('مجموع الدفعات ' + U.money(this.mixedPaid) + ' لا يساوي الإجمالي ' + U.money(this.cartTotal), 'error');
+            }
             const missing = this.cart.find(l => l.tracked && !l.serial);
             if (missing) return this.showToast('أدخل رقم IMEI / السيريال للجهاز: ' + missing.name, 'error');
             if (c.type === 'Installment') c.previewInstAmount = this.instPreview.each;
@@ -318,15 +350,15 @@
                     return this.showConfirm(msg + '. اعتماد البيع رغم ذلك؟', () => { this._creditOk = true; this.confirmSale().finally(() => { this._creditOk = false; }); });
                 }
             }
-            const payload = { items: this.cart.map(l => { const o = { code: l.code, name: l.name, price: l.price, qty: l.qty, max: l.max }; if (l.tracked) { o.serial = l.serial; o.warrantyMonths = l.warrantyMonths; } return o; }), total: this.cartTotal, checkoutDetails: c, override: !!this._stockOk };
+            const payload = { items: this.cart.map(l => { const o = { code: l.code, name: l.name, price: l.price, qty: l.qty, max: l.max, disc: U.num(l.disc) }; if (l.tracked) { o.serial = l.serial; o.warrantyMonths = l.warrantyMonths; } return o; }), total: this.cartTotal, checkoutDetails: c, override: !!this._stockOk };
             const res = await this.callApi('processSale', payload);
             if (res && !res.success && res.stock && this.isAdmin && !this._stockOk) {
                 return this.showConfirm(res.error + '. البيع رغم ذلك (يصبح الرصيد بالسالب)؟', () => { this._stockOk = true; this.confirmSale().finally(() => { this._stockOk = false; }); });
             }
             if (res && res.success) {
-                this.pos.lastOrder = { lines: U.clone(this.cart), total: this.cartTotal, checkout: U.clone(c), date: new Date().toISOString(), ref: res.docNo || res.invoiceId || res.id || '', offline: !!res.queued, exchangeCredit: U.num(this.pos.exchangeCredit) };
+                this.pos.lastOrder = { lines: U.clone(this.cart), total: this.cartTotal, discount: this.cartDiscount, checkout: U.clone(c), date: new Date().toISOString(), ref: res.docNo || res.invoiceId || res.id || '', offline: !!res.queued, exchangeCredit: U.num(this.pos.exchangeCredit) };
                 this.cart = []; this.pos.selected = -1; this.pos.exchangeCredit = 0;
-                this.checkout.customer = '';
+                this.checkout.customer = ''; this.checkout.discount = 0; this.checkout.payments = [];
                 this.pos.screen = 'receipt';
                 { this.showToast('تم اعتماد الفاتورة بنجاح'); this.fetchData(); }
             } else this.showToast((res && res.error) || 'حدث خطأ غير متوقع أثناء إتمام العملية', 'error');
@@ -533,10 +565,13 @@
             const tx = [];
             (this.data.Purchases || []).filter(p => p.Supplier_ID == sup.ID || p.Supplier_Name == sup.Name).forEach(p => {
                 const debtAdded = U.num(p.Total) - U.num(p.Paid !== undefined && p.Paid !== '' ? p.Paid : p.Total);
-                if (p.Payment_Type === 'Credit' || debtAdded > 0) tx.push({ date: p.Date, type: 'فاتورة مشتريات آجل', ref: p.Invoice_ID || p.ID, amount: debtAdded, isDebt: true });
+                if (p.Payment_Type === 'Credit' || debtAdded > 0) tx.push({ date: p.Date, type: 'فاتورة مشتريات آجل', ref: p.Doc_No || p.Invoice_ID || p.ID, amount: debtAdded, isDebt: true });
             });
             (this.data.SupplierPayments || []).filter(pay => pay.Supplier_ID == sup.ID || pay.Supplier_Name == sup.Name).forEach(pay => {
                 tx.push({ date: pay.Date, type: 'سداد دفعة نقدية', ref: pay.ID, amount: U.num(pay.Amount), isDebt: false });
+            });
+            (this.data.PurchaseReturns || []).filter(r => r.Refund_Method !== 'Cash' && (r.Supplier_ID == sup.ID || r.Supplier_Name == sup.Name)).forEach(r => {
+                tx.push({ date: r.Date, type: 'مرتجع مشتريات', ref: r.Doc_No || r.ID, amount: U.num(r.Total), isDebt: false });
             });
             tx.sort((a, b) => new Date(a.date) - new Date(b.date));
             let bal = 0; tx.forEach(t => { bal += t.isDebt ? t.amount : -t.amount; t.balance = bal; });
@@ -585,7 +620,10 @@
             const out = [];
             (this.data.Sales || []).forEach(s => {
                 const paid = this.salePaid(s);
-                if (paid) out.push({ _k: 's' + s._i, date: s.Date, journal: 'المبيعات', label: 'فاتورة ' + this.saleRef(s) + ' - ' + (s.Customer || 'عميل نقدي'), method: s.Payment_Type === 'Wallet' ? 'محفظة' : 'نقدية', debit: paid, credit: 0, user: s.User || s.auditUser || '', src: { form: 'sale', rec: s } });
+                const label = 'فاتورة ' + this.saleRef(s) + ' - ' + (s.Customer || 'عميل نقدي');
+                const base = { date: s.Date, journal: 'المبيعات', label, credit: 0, user: s.User || s.auditUser || '', src: { form: 'sale', rec: s } };
+                if (s.Payment_Type === 'Mixed') this.salePayments(s).forEach((p, i) => out.push(Object.assign({ _k: 's' + s._i + '-' + i, method: p.method === 'Wallet' ? 'محفظة' : 'نقدية', debit: U.num(p.amount) }, base)));
+                else if (paid) out.push(Object.assign({ _k: 's' + s._i, method: s.Payment_Type === 'Wallet' ? 'محفظة' : 'نقدية', debit: paid }, base));
             });
             (this.data.Expenses || []).forEach(e => out.push({ _k: 'e' + e._i, date: e.Date, journal: 'المصروفات', label: this.expDesc(e), method: this.expMethod(e) === 'Wallet' ? 'محفظة' : 'نقدية', debit: 0, credit: U.num(e.Amount || e.amount), user: e.User || e.auditUser || '' }));
             (this.data.Wallets || []).forEach(w => {
@@ -596,6 +634,9 @@
             (this.data.Purchases || []).forEach(p => {
                 const paid = U.num(p.Paid !== undefined && p.Paid !== '' ? p.Paid : p.Total);
                 if (paid) out.push({ _k: 'p' + p._i, date: p.Date, journal: 'المشتريات', label: 'مشتريات من ' + this.supplierName(p), method: 'نقدية', debit: 0, credit: paid, user: p.User || '', src: { form: 'purchase', rec: p } });
+            });
+            (this.data.PurchaseReturns || []).forEach(r => {
+                if (r.Refund_Method === 'Cash') out.push({ _k: 'pr' + r._i, date: r.Date, journal: 'المشتريات', label: 'مرتجع مشتريات ' + (r.Doc_No || r.ID) + ' - ' + (r.Supplier_Name || ''), method: 'نقدية', debit: U.num(r.Total), credit: 0, user: r.User || '' });
             });
             (this.data.Returns || []).forEach(r => {
                 if (r.Refund_Method === 'Debt') return;
@@ -623,7 +664,7 @@
             (this.data.Sales || []).forEach(s => {
                 if (!U.inRange(s.Date, from, to) || !this.inBranch(s)) return;
                 invoices++; sales += U.num(s.Total);
-                this.saleItems(s).forEach(it => { profit += (U.num(it.price) - this.lineCost(it)) * U.num(it.qty); });
+                this.saleItems(s).forEach(it => { profit += this.saleLineNet(s, it) - this.lineCost(it) * U.num(it.qty); });
             });
             (this.data.Wallets || []).forEach(w => { if (U.inRange(w.Date, from, to) && this.inBranch(w)) walletProfit += U.num(w.Profit_Margin || w.profit); });
             (this.data.Expenses || []).forEach(e => { if (U.inRange(e.Date, from, to) && this.inBranch(e)) expenses += U.num(e.Amount); });
@@ -679,7 +720,7 @@
                     const unitCost = this.lineCost(it);
                     const cat = inv ? (inv.Category || 'غير مصنف') : 'غير مصنف';
                     const name = inv ? inv.Product_Name : (it.name || it.code);
-                    const lineCost = unitCost * U.num(it.qty), lineSales = U.num(it.price) * U.num(it.qty);
+                    const lineCost = unitCost * U.num(it.qty), lineSales = this.saleLineNet(s, it);
                     invCost += lineCost;
                     const c = cats[cat] = cats[cat] || { name: cat, sales: 0, profit: 0, qty: 0 };
                     c.sales += lineSales; c.profit += lineSales - lineCost; c.qty += U.num(it.qty);
