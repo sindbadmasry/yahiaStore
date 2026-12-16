@@ -1,0 +1,46 @@
+rules_version = '2';
+
+// 2M ERP — Firestore security rules.
+// Publish them from Firebase console > Firestore Database > Rules
+// (or `firebase deploy --only firestore:rules`).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function userDoc() { return /databases/$(database)/documents/Users/$(request.auth.uid); }
+    function active() { return signedIn() && exists(userDoc()) && get(userDoc()).data.Active == true; }
+    function admin() { return active() && get(userDoc()).data.Role == 'admin'; }
+    function setupDone() { return exists(/databases/$(database)/documents/meta/setup); }
+
+    // Public flag: has the first administrator been created?
+    match /meta/setup {
+      allow read: if true;
+      allow create: if signedIn() && !setupDone()
+                    && getAfter(userDoc()).data.Role == 'admin';
+      allow update, delete: if false;
+    }
+
+    // Staff accounts (no passwords are stored here: Firebase Auth keeps them).
+    match /Users/{uid} {
+      allow read: if (signedIn() && request.auth.uid == uid) || active();
+      // first run: the first account creates itself as administrator
+      allow create: if (signedIn() && request.auth.uid == uid && !setupDone()
+                        && request.resource.data.Role == 'admin' && request.resource.data.Active == true)
+                    || admin();
+      allow update: if admin();
+      allow delete: if false;
+    }
+
+    // Audit trail: append-only, readable by administrators.
+    match /Audit/{id} {
+      allow read: if admin();
+      allow create: if active();
+      allow update, delete: if false;
+    }
+
+    // Business data: any active staff member.
+    match /{table}/{id} {
+      allow read, write: if active() && !(table in ['Users', 'Audit', 'meta']);
+    }
+  }
+}

@@ -120,7 +120,7 @@
             parts.forEach(p => Object.defineProperties(target, Object.getOwnPropertyDescriptors(p)));
             return target;
         },
-        /** Strip private (_-prefixed) keys before sending to the backend. */
+        /** Strip private (_-prefixed) keys before sending to the server. */
         clean(obj) {
             if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return obj;
             const out = {};

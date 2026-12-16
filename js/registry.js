@@ -351,7 +351,8 @@ window.RegistryMixin = {
                     amount: r => U.money(r.total),
                     color: r => r.debt > 0 ? 'danger' : ''
                 },
-                open: r => app.openCustomer(r)
+                open: r => app.openCustomer(r),
+                create: { label: 'عميل جديد', fn: () => app.openCustomerDialog() }
             },
 
             // ------------------------------------------------------------- Installments
@@ -476,7 +477,8 @@ window.RegistryMixin = {
                     sub: r => r.Phone || 'بدون رقم هاتف',
                     badge: r => U.num(r.Balance) > 0 ? { text: 'مستحق ' + U.money(r.Balance), cls: 'badge-danger' } : { text: 'لا يوجد مستحقات', cls: 'badge-success' }
                 },
-                open: r => app.openSupplier(r)
+                open: r => app.openSupplier(r),
+                create: { label: 'مورد جديد', fn: () => app.openSupplierDialog() }
             },
 
             // ------------------------------------------------------------- Wallets

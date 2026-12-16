@@ -1,8 +1,9 @@
 /* Service worker — offline app shell for GitHub Pages sub-path (/yahiaStore/).
    - App shell & vendored libs: cache-first (versioned).
    - index.html / navigations: network-first, fallback to cache (so updates arrive).
-   - Google Apps Script API & non-GET requests: never cached. */
-const CACHE_NAME = 'step-v7.0.0';
+   - Firebase (Auth / Firestore) & non-GET requests: never cached here;
+     Firestore keeps its own offline copy in IndexedDB. */
+const CACHE_NAME = 'step-v8.0.0';
 const APP_SHELL = [
   './',
   './index.html',
@@ -10,7 +11,9 @@ const APP_SHELL = [
   './icon-192.png',
   './icon-512.png',
   './css/odoo.css',
+  './js/firebase-config.js',
   './js/util.js',
+  './js/server.js',
   './js/core.js',
   './js/engine.js',
   './js/domain.js',
@@ -18,6 +21,9 @@ const APP_SHELL = [
   './js/registry.js',
   './js/main.js',
   './vendor/alpine.min.js',
+  './vendor/firebase/firebase-app-compat.js',
+  './vendor/firebase/firebase-auth-compat.js',
+  './vendor/firebase/firebase-firestore-compat.js',
   './vendor/html5-qrcode.min.js',
   './vendor/fontawesome/css/all.min.css',
   './vendor/fontawesome/webfonts/fa-solid-900.woff2',
@@ -47,7 +53,7 @@ self.addEventListener('fetch', event => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return; // API (script.google.com) and other origins: straight to network
+  if (url.origin !== self.location.origin) return; // Firebase and other origins: straight to network
 
   if (req.mode === 'navigate' || url.pathname.endsWith('/') || url.pathname.endsWith('/index.html')) {
     event.respondWith(

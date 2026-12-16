@@ -17,7 +17,12 @@
     <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
     <link rel="stylesheet" href="css/odoo.css">
     <script src="vendor/html5-qrcode.min.js" defer></script>
+    <script src="vendor/firebase/firebase-app-compat.js"></script>
+    <script src="vendor/firebase/firebase-auth-compat.js"></script>
+    <script src="vendor/firebase/firebase-firestore-compat.js"></script>
+    <script src="js/firebase-config.js"></script>
     <script src="js/util.js"></script>
+    <script src="js/server.js"></script>
     <script src="js/core.js"></script>
     <script src="js/engine.js"></script>
     <script src="js/domain.js"></script>
@@ -29,10 +34,10 @@
 
 <body x-data="erpApp()">
 
-    <!-- ================================================================== LOGIN -->
+    <!-- ================================================================== LOGIN / FIRST-RUN SETUP -->
     <template x-if="!isLoggedIn">
         <div class="o-login">
-            <form class="o-login-card" @submit.prevent="login()">
+            <form class="o-login-card" @submit.prevent="login()" x-show="!needsSetup">
                 <div class="o-login-logo"><i class="fa-solid fa-bolt"></i></div>
                 <h2 class="text-center fs-4">2M ERP</h2>
                 <p class="text-center text-muted mb-3">تسجيل الدخول إلى النظام</p>
@@ -40,10 +45,28 @@
                 <input id="lg-user" class="o-input o-boxed" x-model="loginForm.username" autocomplete="username" autofocus>
                 <label for="lg-pass">كلمة المرور</label>
                 <input id="lg-pass" type="password" class="o-input o-boxed" x-model="loginForm.password" autocomplete="current-password">
-                <button type="submit" class="btn btn-primary btn-lg btn-block mt-4" :disabled="loading">
-                    <i class="fa-solid" :class="loading ? 'fa-spinner fa-spin' : 'fa-right-to-bracket'"></i> دخول
+                <button type="submit" class="btn btn-primary btn-lg btn-block mt-4" :disabled="loading || !authReady">
+                    <i class="fa-solid" :class="loading || !authReady ? 'fa-spinner fa-spin' : 'fa-right-to-bracket'"></i> دخول
                 </button>
                 <p class="text-center text-muted small mt-3" x-text="'الإصدار ' + version"></p>
+            </form>
+            <form class="o-login-card" @submit.prevent="submitSetup()" x-show="needsSetup" x-cloak>
+                <div class="o-login-logo"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
+                <h2 class="text-center fs-4">إعداد النظام لأول مرة</h2>
+                <p class="text-center text-muted mb-3 small">قاعدة البيانات جديدة. أنشئ حساب المدير الأول، وبعدها تضيف الموظفين من الإعدادات.</p>
+                <label for="st-shop">اسم المحل</label>
+                <input id="st-shop" class="o-input o-boxed" x-model="setupForm.shop" placeholder="مثال: 2M للموبايلات">
+                <label for="st-user">اسم مستخدم المدير</label>
+                <input id="st-user" class="o-input o-boxed" x-model.trim="setupForm.username" autocomplete="username">
+                <label for="st-pass">كلمة المرور (6 أحرف على الأقل)</label>
+                <input id="st-pass" type="password" class="o-input o-boxed" x-model="setupForm.password" autocomplete="new-password">
+                <label for="st-pass2">تأكيد كلمة المرور</label>
+                <input id="st-pass2" type="password" class="o-input o-boxed" x-model="setupForm.password2" autocomplete="new-password">
+                <label for="st-cash">رصيد الدرج الحالي (اختياري)</label>
+                <input id="st-cash" type="number" min="0" class="o-input o-boxed" x-model="setupForm.cash">
+                <button type="submit" class="btn btn-primary btn-lg btn-block mt-4" :disabled="loading">
+                    <i class="fa-solid" :class="loading ? 'fa-spinner fa-spin' : 'fa-check'"></i> إنشاء حساب المدير والبدء
+                </button>
             </form>
         </div>
     </template>
@@ -71,12 +94,10 @@
                 </template>
 
                 <div class="o-systray">
-                    <button class="o-nav-btn position-relative" x-show="offlineQueue.length > 0" @click="syncOfflineQueue()" title="مزامنة العمليات المعلقة">
-                        <i class="fa-solid fa-cloud-arrow-up"></i><span class="o-counter" x-text="offlineQueue.length"></span>
-                    </button>
+                    <span class="o-nav-btn" x-show="pendingSync" x-cloak title="عمليات محفوظة على الجهاز بانتظار الرفع"><i class="fa-solid fa-cloud-arrow-up text-warning"></i></span>
                     <button class="o-nav-btn" x-show="isAdmin || true" @click="openPos()" title="نقطة البيع"><i class="fa-solid fa-cash-register"></i></button>
                     <span class="o-nav-btn d-mobile-none" x-show="branchFilter" x-cloak title="عرض بيانات فرع واحد"><span class="badge badge-warning" x-text="branchFilter"></span></span>
-                    <button class="o-nav-btn" @click="fetchData()" title="تحديث البيانات"><i class="fa-solid fa-rotate" :class="loading ? 'fa-spin' : ''"></i></button>
+                    <span class="o-nav-btn" x-show="loading" x-cloak title="جاري التحميل"><i class="fa-solid fa-rotate fa-spin"></i></span>
                     <div class="o-dropdown" @click.outside="userMenuOpen = false">
                         <button class="o-nav-btn" @click="userMenuOpen = !userMenuOpen">
                             <span class="o-avatar" :style="'background:' + U.colorFor(user.username)" x-text="U.initials(user.username)"></span>
@@ -93,7 +114,7 @@
                             <button class="o-dropdown-item" @click="toggleTheme()"><i class="fa-solid text-muted" :class="theme === 'dark' ? 'fa-sun' : 'fa-moon'"></i> <span x-text="theme === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن'"></span></button>
                             <div class="o-dropdown-divider"></div>
                             <button class="o-dropdown-item" x-show="isAdmin" @click="openApp('settings')"><i class="fa-solid fa-gear text-muted"></i> الإعدادات</button>
-                            <button class="o-dropdown-item" @click="userMenuOpen=false; fetchData()"><i class="fa-solid fa-rotate text-muted"></i> تحديث البيانات</button>
+                            <button class="o-dropdown-item" @click="openPasswordDialog()"><i class="fa-solid fa-key text-muted"></i> تغيير كلمة المرور</button>
                             <div class="o-dropdown-divider"></div>
                             <button class="o-dropdown-item text-danger" @click="userMenuOpen=false; logout()"><i class="fa-solid fa-power-off"></i> تسجيل الخروج</button>
                         </div>
@@ -102,7 +123,7 @@
             </nav>
 
             <div class="o-offline-banner" x-show="!isOnline && nav.screen !== 'pos'" x-cloak>
-                <i class="fa-solid fa-wifi"></i> وضع عدم الاتصال — العمليات تُحفظ وتُزامن لاحقاً (المعلقة: <span x-text="offlineQueue.length"></span>)
+                <i class="fa-solid fa-wifi"></i> وضع عدم الاتصال — العمليات تُحفظ على الجهاز وتُرفع تلقائياً عند عودة الاتصال
             </div>
             <div class="o-offline-banner" x-show="updateReady" x-cloak style="background:var(--o-info-bg);color:#0c5460">
                 يتوفر إصدار جديد من التطبيق. <button class="btn btn-link btn-sm" @click="applyUpdate()">تحديث الآن</button>
@@ -845,11 +866,11 @@
                                                 </div>
                                             </div>
 
-                                            <div class="o-separator"><i class="fa-solid fa-plug text-brand"></i> ملحق الخادم</div>
-                                            <div class="o-field-row"><span class="o-field-label">الحالة</span>
-                                                <div class="o-field-value"><span class="badge" :class="hasExt ? 'badge-success' : 'badge-warning'" x-text="hasExt ? 'مثبت (إصدار ' + data._ext.version + ')' : 'غير مثبت'"></span></div>
+                                            <div class="o-separator"><i class="fa-solid fa-database text-brand"></i> قاعدة البيانات</div>
+                                            <div class="o-field-row"><span class="o-field-label">الخادم</span>
+                                                <div class="o-field-value"><span class="badge badge-success">Firebase</span> <span class="small text-muted ltr" x-text="(window.FIREBASE_CONFIG || {}).projectId"></span></div>
                                             </div>
-                                            <p class="small text-muted" x-show="!hasExt">ميزات المرتجعات والجرد والسيريال والورديات والمستخدمين وسجل التدقيق والنسخ الاحتياطي تحتاج إضافة ملف <b>backend/Extensions.gs</b> إلى مشروع Google Apps Script (راجع backend/README.md).</p>
+                                            <p class="small text-muted">البيانات محفوظة في Cloud Firestore ومتزامنة لحظياً بين كل الأجهزة، ونسخة منها محفوظة على هذا الجهاز للعمل بدون إنترنت.</p>
 
                                             <div class="o-separator"><i class="fa-brands fa-whatsapp text-brand"></i> الرسائل والائتمان</div>
                                             <div x-init="loadTplForm()">
@@ -863,19 +884,12 @@
                                             </div>
 
                                             <div class="o-separator"><i class="fa-solid fa-shield-halved text-brand"></i> النسخ الاحتياطي</div>
+                                            <p class="small" :class="backupDue ? 'text-warning' : 'text-muted'" x-text="lastBackup ? 'آخر نسخة من هذا الجهاز: ' + U.datetime(lastBackup) + (backupDue ? ' — يُنصح بنسخة جديدة' : '') : 'لم تُنزَّل أي نسخة من هذا الجهاز بعد'"></p>
                                             <div class="d-flex gap-2 flex-wrap">
-                                                <button class="btn btn-light btn-sm" @click="backupNow()" :disabled="loading"><i class="fa-solid fa-cloud-arrow-up"></i> نسخة احتياطية الآن</button>
-                                                <button class="btn btn-light btn-sm" @click="loadBackups()" :disabled="loading"><i class="fa-solid fa-list"></i> عرض النسخ</button>
+                                                <button class="btn btn-light btn-sm" @click="downloadBackup()"><i class="fa-solid fa-download"></i> تنزيل نسخة احتياطية</button>
+                                                <label class="btn btn-light btn-sm mb-0"><i class="fa-solid fa-upload"></i> استعادة من ملف<input type="file" accept=".json,application/json" hidden @change="restoreBackup($event)"></label>
                                             </div>
-                                            <template x-if="backups">
-                                                <div class="mt-2">
-                                                    <p class="small" :class="backups.scheduled ? 'text-success' : 'text-warning'" x-text="backups.scheduled ? 'النسخ اليومي التلقائي مفعّل' : 'النسخ اليومي غير مفعّل — شغّل الدالة installDailyBackup مرة واحدة من محرر Apps Script'"></p>
-                                                    <table class="o-x2many"><tbody>
-                                                        <template x-for="b in backups.backups" :key="b.url"><tr><td><a :href="b.url" target="_blank" x-text="b.name"></a></td><td class="text-muted small" x-text="U.datetime(b.date)"></td></tr></template>
-                                                        <tr x-show="!backups.backups.length"><td class="text-muted">لا توجد نسخ بعد</td></tr>
-                                                    </tbody></table>
-                                                </div>
-                                            </template>
+                                            <p class="small text-muted mt-1">النسخة ملف JSON يحتوي كل الجداول (عدا حسابات المستخدمين). احفظه على Google Drive أو الكمبيوتر.</p>
 
                                             <div class="o-separator"><i class="fa-solid fa-palette text-brand"></i> المظهر</div>
                                             <div class="o-field-row"><span class="o-field-label">الوضع الداكن</span><div class="o-field-value"><label class="o-toggle"><input type="checkbox" :checked="theme === 'dark'" @change="toggleTheme()"><span></span></label></div></div>
@@ -883,23 +897,12 @@
                                             <div class="o-separator"><i class="fa-solid fa-cloud text-brand"></i> المزامنة والبيانات</div>
                                             <div class="o-field-row"><label class="o-field-label">حالة الاتصال</label><div class="o-field-value"><span class="badge" :class="isOnline ? 'badge-success' : 'badge-danger'" x-text="isOnline ? 'متصل' : 'غير متصل'"></span></div></div>
                                             <div class="o-field-row"><label class="o-field-label">آخر تحديث</label><div class="o-field-value" x-text="lastSync ? U.datetime(lastSync) : '—'"></div></div>
-                                            <div class="o-field-row"><label class="o-field-label">عمليات معلقة</label>
-                                                <div class="o-field-value d-flex align-items-center gap-2 flex-wrap"><b x-text="offlineQueue.length"></b>
-                                                    <button class="btn btn-light btn-sm" :disabled="!offlineQueue.length || !isOnline" @click="syncOfflineQueue()"><i class="fa-solid fa-cloud-arrow-up"></i> مزامنة الآن</button>
-                                                    <button class="btn btn-outline-danger btn-sm" :disabled="!offlineQueue.length" @click="clearOfflineQueue()">مسح الطابور</button>
-                                                </div>
+                                            <div class="o-field-row"><label class="o-field-label">عمليات بانتظار الرفع</label>
+                                                <div class="o-field-value"><span class="badge" :class="pendingSync ? 'badge-warning' : 'badge-success'" x-text="pendingSync ? 'توجد عمليات محفوظة على الجهاز' : 'كل العمليات مرفوعة'"></span></div>
                                             </div>
-                                            <template x-if="offlineQueue.length">
-                                                <div class="o-table-wrap mb-2">
-                                                    <table class="o-x2many"><thead><tr><th>العملية</th><th>الوقت</th></tr></thead>
-                                                        <tbody><template x-for="(q, i) in offlineQueue" :key="i"><tr><td x-text="q.action"></td><td x-text="U.datetime(q.timestamp)"></td></tr></template></tbody>
-                                                    </table>
-                                                </div>
-                                            </template>
                                             <div class="o-field-row"><label class="o-field-label">السجلات المحملة</label>
                                                 <div class="o-field-value small text-muted" x-text="'منتجات ' + (data.Inventory || []).length + ' • فواتير ' + (data.Sales || []).length + ' • صيانة ' + (data.Maintenance || []).length + ' • عقود ' + (data.Installments || []).length"></div>
                                             </div>
-                                            <button class="btn btn-light" @click="fetchData()"><i class="fa-solid fa-rotate"></i> إعادة تحميل البيانات</button>
 
                                             <div class="o-separator"><i class="fa-solid fa-circle-info text-brand"></i> عن التطبيق</div>
                                             <div class="o-field-row"><label class="o-field-label">الإصدار</label><div class="o-field-value" x-text="version"></div></div>
@@ -975,7 +978,7 @@
                                                                 <div class="o-field-row"><label class="o-field-label">تتبع IMEI / سيريال</label><div class="o-field-value"><label class="o-toggle"><input type="checkbox" x-model="forms.product.Track_Serial"><span></span></label></div></div>
                                                                 <div class="o-field-row"><label class="o-field-label">مدة الضمان (شهر)</label><div class="o-field-value"><input type="number" min="0" max="60" class="o-input" x-model.number="forms.product.Warranty_Months"></div></div>
                                                             </div>
-                                                            <p class="small text-muted" x-show="!hasExt">تفعيل التتبع والضمان يحتاج ملحق الخادم.</p>
+                                                            
                                                             <template x-if="forms.product._editing && serialsFor(forms.product.Code).length">
                                                                 <div class="o-table-wrap mt-2">
                                                                     <table class="o-x2many">
@@ -1285,6 +1288,7 @@
                                                 <a class="btn btn-secondary btn-sm" x-show="c.phone" :href="'tel:' + c.phone"><i class="fa-solid fa-phone"></i> اتصال</a>
                                                 <a class="btn btn-success btn-sm" x-show="c.phone" target="_blank" :href="waLink(c.phone, fillTpl('statement', { name: c.name, balance: U.money(c.debt) }))"><i class="fa-brands fa-whatsapp"></i> واتساب</a>
                                                 <button class="btn btn-secondary btn-sm" @click="openStatement(c.name)"><i class="fa-solid fa-file-lines"></i> كشف حساب</button>
+                                                <button class="btn btn-secondary btn-sm" @click="openCustomerDialog(c)"><i class="fa-solid fa-pen"></i> تعديل</button>
                                             </div>
                                             <div class="o-statusbar-status"><span class="o-arrow-button current" x-text="c.debt > 0 ? 'عليه مديونية' : 'خالص'"></span></div>
                                         </div>
@@ -1359,6 +1363,8 @@
                                         <div class="o-form-statusbar">
                                             <div class="o-statusbar-buttons">
                                                 <button class="btn btn-primary btn-sm" @click="newPurchase(cr.ID)"><i class="fa-solid fa-file-invoice-dollar"></i> فاتورة مشتريات</button>
+                                                <button class="btn btn-secondary btn-sm" @click="openPaySupplier(cr)"><i class="fa-solid fa-money-bill-wave"></i> سداد</button>
+                                                <button class="btn btn-secondary btn-sm" @click="openSupplierDialog(cr)"><i class="fa-solid fa-pen"></i> تعديل</button>
                                                 <a class="btn btn-secondary btn-sm" x-show="cr.Phone" :href="'tel:' + cr.Phone"><i class="fa-solid fa-phone"></i> اتصال</a>
                                             </div>
                                         </div>
@@ -2120,11 +2126,83 @@
                 <div class="o-dialog-header"><h4 x-text="userForm._editing ? 'تعديل المستخدم: ' + userForm.username : 'مستخدم جديد'"></h4><button type="button" class="btn btn-link btn-icon" @click="closeDialog()"><i class="fa-solid fa-xmark"></i></button></div>
                 <div class="o-dialog-body">
                     <div class="o-field-row" x-show="!userForm._editing"><label class="o-field-label">اسم المستخدم</label><div class="o-field-value"><input class="o-input ltr" autocomplete="off" :class="!userForm.username ? 'o-required' : ''" x-model.trim="userForm.username"></div></div>
-                    <div class="o-field-row"><label class="o-field-label" x-text="userForm._editing ? 'كلمة مرور جديدة' : 'كلمة المرور'"></label><div class="o-field-value"><input type="password" class="o-input ltr" autocomplete="new-password" x-model="userForm.password" :placeholder="userForm._editing ? 'اتركها فارغة لعدم التغيير' : '4 أحرف على الأقل'"></div></div>
+                    <div class="o-field-row" x-show="!userForm._editing || userForm._self"><label class="o-field-label" x-text="userForm._editing ? 'كلمة مرور جديدة' : 'كلمة المرور'"></label><div class="o-field-value"><input type="password" class="o-input ltr" autocomplete="new-password" x-model="userForm.password" :placeholder="userForm._editing ? 'اتركها فارغة لعدم التغيير' : '6 أحرف على الأقل'"></div></div>
                     <div class="o-field-row"><label class="o-field-label">الصلاحية</label><div class="o-field-value"><select class="o-select" x-model="userForm.role"><option value="worker">موظف (بيع وصيانة)</option><option value="admin">مدير (كل الصلاحيات)</option></select></div></div>
                     <div class="o-field-row"><label class="o-field-label">الفرع</label><div class="o-field-value"><select class="o-select" x-model="userForm.store"><template x-for="b in branches" :key="b"><option :value="b" x-text="b" :selected="b === userForm.store"></option></template></select></div></div>
                     <div class="o-field-row" x-show="userForm._editing"><label class="o-field-label">الحساب نشط</label><div class="o-field-value"><label class="o-toggle"><input type="checkbox" x-model="userForm.active"><span></span></label></div></div>
-                    <p class="small text-muted">تُحفظ كلمات المرور مشفّرة (SHA-256 مع salt) ولا تُرسل إلى المتصفح.</p>
+                    <p class="small text-muted" x-show="!userForm._editing">كلمات المرور محفوظة في Firebase Authentication ولا يطّلع عليها أحد.</p>
+                    <p class="small text-muted" x-show="userForm._editing && !userForm._self">كلمة المرور يغيّرها الموظف بنفسه من قائمته (تغيير كلمة المرور). لمنعه من الدخول أوقف الحساب.</p>
+                </div>
+                <div class="o-dialog-footer">
+                    <button type="submit" class="btn btn-primary" :disabled="loading">حفظ</button>
+                    <button type="button" class="btn btn-secondary" @click="closeDialog()">إلغاء</button>
+                </div>
+            </form>
+        </div>
+    </template>
+
+    <!-- Change own password -->
+    <template x-if="dialog === 'password'">
+        <div class="o-dialog-backdrop" @click.self="closeDialog()">
+            <form class="o-dialog o-dialog-compact" @submit.prevent="submitPassword()">
+                <div class="o-dialog-header"><h4>تغيير كلمة المرور</h4><button type="button" class="btn btn-link btn-icon" @click="closeDialog()"><i class="fa-solid fa-xmark"></i></button></div>
+                <div class="o-dialog-body">
+                    <div class="o-field-row"><label class="o-field-label">كلمة المرور الحالية</label><div class="o-field-value"><input type="password" class="o-input ltr" autocomplete="current-password" x-model="pwForm.current"></div></div>
+                    <div class="o-field-row"><label class="o-field-label">كلمة المرور الجديدة</label><div class="o-field-value"><input type="password" class="o-input ltr" autocomplete="new-password" x-model="pwForm.next" placeholder="6 أحرف على الأقل"></div></div>
+                    <div class="o-field-row"><label class="o-field-label">تأكيد كلمة المرور</label><div class="o-field-value"><input type="password" class="o-input ltr" autocomplete="new-password" x-model="pwForm.next2"></div></div>
+                </div>
+                <div class="o-dialog-footer">
+                    <button type="submit" class="btn btn-primary" :disabled="loading || !pwForm.current || !pwForm.next">حفظ</button>
+                    <button type="button" class="btn btn-secondary" @click="closeDialog()">إلغاء</button>
+                </div>
+            </form>
+        </div>
+    </template>
+
+    <!-- Supplier create / edit -->
+    <template x-if="dialog === 'supplierEdit'">
+        <div class="o-dialog-backdrop" @click.self="closeDialog()">
+            <form class="o-dialog o-dialog-compact" @submit.prevent="saveSupplierDialog()">
+                <div class="o-dialog-header"><h4 x-text="supForm.id ? 'تعديل المورد' : 'مورد جديد'"></h4><button type="button" class="btn btn-link btn-icon" @click="closeDialog()"><i class="fa-solid fa-xmark"></i></button></div>
+                <div class="o-dialog-body">
+                    <div class="o-field-row"><label class="o-field-label">اسم المورد</label><div class="o-field-value"><input class="o-input" :class="!supForm.name ? 'o-required' : ''" x-model="supForm.name"></div></div>
+                    <div class="o-field-row"><label class="o-field-label">الهاتف</label><div class="o-field-value"><input class="o-input ltr" inputmode="tel" x-model="supForm.phone"></div></div>
+                </div>
+                <div class="o-dialog-footer">
+                    <button type="submit" class="btn btn-primary" :disabled="loading">حفظ</button>
+                    <button type="button" class="btn btn-secondary" @click="closeDialog()">إلغاء</button>
+                </div>
+            </form>
+        </div>
+    </template>
+
+    <!-- Supplier payment -->
+    <template x-if="dialog === 'supplierPay'">
+        <div class="o-dialog-backdrop" @click.self="closeDialog()">
+            <form class="o-dialog o-dialog-compact" @submit.prevent="submitPaySupplier()">
+                <div class="o-dialog-header"><h4 x-text="'سداد للمورد: ' + supPayForm.name"></h4><button type="button" class="btn btn-link btn-icon" @click="closeDialog()"><i class="fa-solid fa-xmark"></i></button></div>
+                <div class="o-dialog-body">
+                    <div class="o-field-row"><label class="o-field-label">المبلغ</label><div class="o-field-value"><input type="number" min="0" class="o-input" :class="!supPayForm.amount ? 'o-required' : ''" x-model.number="supPayForm.amount"></div></div>
+                    <div class="o-field-row"><label class="o-field-label">طريقة الدفع</label><div class="o-field-value"><select class="o-select" x-model="supPayForm.method"><option value="Cash">نقدي من الدرج</option><option value="Wallet">محفظة إلكترونية</option></select></div></div>
+                    <div class="o-field-row" x-show="supPayForm.method === 'Wallet'"><label class="o-field-label">المحفظة</label><div class="o-field-value"><select class="o-select" x-model="supPayForm.walletName"><option value="">-- اختر المحفظة --</option><template x-for="w in dynamicWallets" :key="w.name"><option :value="w.name" x-text="w.name" :selected="w.name === supPayForm.walletName"></option></template></select></div></div>
+                    <div class="o-field-row"><label class="o-field-label">ملاحظة</label><div class="o-field-value"><input class="o-input" x-model="supPayForm.note"></div></div>
+                </div>
+                <div class="o-dialog-footer">
+                    <button type="submit" class="btn btn-primary" :disabled="loading || !supPayForm.amount">تسجيل السداد</button>
+                    <button type="button" class="btn btn-secondary" @click="closeDialog()">إلغاء</button>
+                </div>
+            </form>
+        </div>
+    </template>
+
+    <!-- Customer create / edit -->
+    <template x-if="dialog === 'customerEdit'">
+        <div class="o-dialog-backdrop" @click.self="closeDialog()">
+            <form class="o-dialog o-dialog-compact" @submit.prevent="saveCustomerDialog()">
+                <div class="o-dialog-header"><h4 x-text="custForm.editing ? 'تعديل العميل' : 'عميل جديد'"></h4><button type="button" class="btn btn-link btn-icon" @click="closeDialog()"><i class="fa-solid fa-xmark"></i></button></div>
+                <div class="o-dialog-body">
+                    <div class="o-field-row"><label class="o-field-label">اسم العميل</label><div class="o-field-value"><input class="o-input" :class="!custForm.name ? 'o-required' : ''" x-model="custForm.name" :readonly="custForm.editing"></div></div>
+                    <div class="o-field-row"><label class="o-field-label">الهاتف</label><div class="o-field-value"><input class="o-input ltr" inputmode="tel" x-model="custForm.phone"></div></div>
                 </div>
                 <div class="o-dialog-footer">
                     <button type="submit" class="btn btn-primary" :disabled="loading">حفظ</button>

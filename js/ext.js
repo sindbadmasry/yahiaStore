@@ -1,9 +1,8 @@
 /* =====================================================================
-   Extended business features (need backend/Extensions.gs on the server
-   for anything that writes): maintenance workflow, users, audit, returns
+   Extended business features: maintenance workflow, users, audit, returns
    & exchanges, serial numbers / warranty, stock counts, reorder, barcode
    labels, cash shifts, credit limits, reminders, customer statements,
-   commissions, branches & transfers, backups, dark mode.
+   commissions, branches & transfers, backups (JSON export / restore), dark mode.
    ===================================================================== */
 (function () {
     const MAINT_STAGES = ['تم الاستلام', 'جاري الفحص', 'جاري الإصلاح', 'جاهز للتسليم', 'تم التسليم'];
@@ -22,14 +21,8 @@
         MAINT_STAGES, MAIN_STORE, REFUND_LABELS,
 
         // =================================================================
-        // Extension availability & config (key/value store in "Config")
+        // Config (key/value store in "Config")
         // =================================================================
-        get hasExt() { return !!(this.data && this.data._ext); },
-        requireExt() {
-            if (this.hasExt) return true;
-            this.showToast('هذه الميزة تحتاج تثبيت ملحق الخادم (backend/Extensions.gs) — راجع ملف التعليمات', 'warning');
-            return false;
-        },
         get cfgMap() {
             if (cfgCache.v !== this.dataVersion) {
                 const map = {};
@@ -45,17 +38,8 @@
             return v;
         },
         async setCfg(key, value, okMsg) {
-            if (!this.requireExt()) return false;
             const res = await this.callApi('setConfig', { key, value });
-            if (res && (res.success || res.offline)) {
-                const stored = typeof value === 'object' ? JSON.stringify(value) : value;
-                const rows = (this.data.Config || []).filter(r => r.Key !== key);
-                rows.push({ Key: key, Value: stored });
-                this.data.Config = rows;
-                this.dataVersion++;
-                if (okMsg) this.showToast(okMsg);
-                return true;
-            }
+            if (res && res.success) { if (okMsg) this.showToast(okMsg); return true; }
             this.showToast((res && res.error) || 'تعذر حفظ الإعداد', 'error');
             return false;
         },
@@ -96,7 +80,7 @@
             if (b === MAIN_STORE) return;
             this.showConfirm('حذف الفرع "' + b + '" من القائمة؟ (لا تُحذف حركاته السابقة)', () => this.setCfg('branches', this.branches.filter(x => x !== MAIN_STORE && x !== b), 'تم حذف الفرع'));
         },
-        get hasBranchStock() { return this.hasExt && this.branches.length > 1; },
+        get hasBranchStock() { return this.branches.length > 1; },
         branchQty(code, store) {
             const item = this.invByCode(code);
             const total = item ? U.num(item.Stock) : 0;
@@ -108,7 +92,7 @@
         availableQty(item) { return this.hasBranchStock ? this.branchQty(item.Code, this.currentStore) : U.num(item.Stock); },
 
         _transferDraft() { return { _key: null, from: this.currentStore, to: this.branches.find(b => b !== this.currentStore) || '', lines: [], note: '', search: '' }; },
-        newTransfer() { if (this.requireExt()) this.openForm('transfer', null, this._transferDraft()); },
+        newTransfer() { this.openForm('transfer', null, this._transferDraft()); },
         get trFiltered() {
             const f = this.forms.transfer; if (!f || !f.search) return [];
             const t = U.norm(f.search);
@@ -150,7 +134,6 @@
         maintForm: { status: '', finalCost: '', note: '', technician: '', notify: true },
         maintTarget: null,
         openMaintStatus(r, status) {
-            if (!this.requireExt()) return;
             this.maintTarget = r;
             this.maintForm = { status: status || this.maintStatus(r), finalCost: r.Final_Cost || r.Expected_Cost || '', note: '', technician: r.Technician || '', notify: true };
             this.openDialog('maintStatus');
@@ -160,12 +143,12 @@
             if (!r || !f.status) return;
             const payload = { key: this.maintKey(r), id: r.ID || '', rowIndex: r._i, clientName: r.Client_Name || '', phoneType: r.Phone_Type || '', status: f.status, finalCost: f.finalCost, note: f.note, technician: f.technician };
             const res = await this.callApi('updateMaintenance', payload);
-            if (res && (res.success || res.offline)) {
+            if (res && res.success) {
                 this.closeDialog();
                 const wa = f.notify && /جاهز/.test(f.status) && r.Phone_Number
                     ? this.waLink(r.Phone_Number, this.fillTpl('ready', { name: r.Client_Name || '', device: r.Phone_Type || '', cost: U.money(f.finalCost || r.Expected_Cost) }))
                     : null;
-                if (!res.offline) { this.showToast('تم تحديث حالة الجهاز'); this.fetchData(); }
+                { this.showToast('تم تحديث حالة الجهاز'); this.fetchData(); }
                 if (wa) window.open(wa, '_blank');
             } else this.showToast((res && res.error) || 'تعذر تحديث الحالة', 'error');
         },
@@ -173,31 +156,29 @@
         // =================================================================
         // Users (admin)
         // =================================================================
-        userForm: { username: '', password: '', role: 'worker', store: MAIN_STORE, active: true, _editing: false },
+        userForm: { username: '', password: '', role: 'worker', store: MAIN_STORE, active: true, _editing: false, _self: false },
         get usersList() {
             return (this.data.Users || []).map((u, i) => ({
-                _k: i, name: u.Username || u.username || u.Name || u.User || '—', role: u.Role || u.role || '',
-                store: u.Store || u.Branch || '', active: !/^(false|no|0|لا|موقوف)$/i.test(String(u.Active === undefined ? '' : u.Active).trim())
+                _k: u._id || i, name: u.Username || '—', role: u.Role || '', store: u.Store || '', active: u.Active !== false, self: u._id === this.user.uid
             }));
         },
         openUserDialog(u) {
-            if (!this.requireExt()) return;
             this.userForm = u
-                ? { username: u.name, password: '', role: u.role === 'admin' ? 'admin' : 'worker', store: u.store || MAIN_STORE, active: u.active, _editing: true }
-                : { username: '', password: '', role: 'worker', store: this.currentStore, active: true, _editing: false };
+                ? { username: u.name, password: '', role: u.role === 'admin' ? 'admin' : 'worker', store: u.store || MAIN_STORE, active: u.active, _editing: true, _self: u.self }
+                : { username: '', password: '', role: 'worker', store: this.currentStore, active: true, _editing: false, _self: false };
             this.openDialog('user');
         },
         async saveUser() {
             const f = this.userForm;
             if (!f.username) return this.showToast('اسم المستخدم مطلوب', 'error');
-            if (!f._editing && (!f.password || f.password.length < 4)) return this.showToast('كلمة المرور 4 أحرف على الأقل', 'error');
-            if (f._editing && f.password && f.password.length < 4) return this.showToast('كلمة المرور 4 أحرف على الأقل', 'error');
+            if (!f._editing && (!f.password || f.password.length < 6)) return this.showToast('كلمة المرور 6 أحرف على الأقل', 'error');
+            if (f._editing && f.password && f.password.length < 6) return this.showToast('كلمة المرور 6 أحرف على الأقل', 'error');
             const action = f._editing ? 'updateUser' : 'addUser';
-            const payload = f._editing ? { username: f.username, role: f.role, store: f.store, active: f.active, password: f.password || undefined } : { username: f.username, password: f.password, role: f.role, store: f.store };
+            const payload = f._editing ? { username: f.username, role: f.role, store: f.store, active: f.active, password: (f._self && f.password) || undefined } : { username: f.username, password: f.password, role: f.role, store: f.store };
             const res = await this.callApi(action, payload);
-            if (res && (res.success || res.offline)) {
+            if (res && res.success) {
                 this.closeDialog();
-                if (!res.offline) { this.showToast(f._editing ? 'تم تحديث المستخدم' : 'تمت إضافة المستخدم'); this.fetchData(); }
+                this.showToast(f._editing ? 'تم تحديث المستخدم' : 'تمت إضافة المستخدم — يمكنه الدخول الآن باسم ' + f.username);
             } else this.showToast((res && res.error) || 'تعذر حفظ المستخدم', 'error');
         },
         auditLabel(a) {
@@ -206,7 +187,8 @@
                 updateSettings: 'تعديل إعدادات', walletTransaction: 'حركة محفظة', payInstallment: 'تحصيل قسط', addInstallmentPenalty: 'غرامة تأخير',
                 saveNewInstallmentContract: 'عقد تقسيط', savePurchaseInvoice: 'فاتورة مشتريات', processReturn: 'مرتجع', addUser: 'إضافة مستخدم',
                 updateUser: 'تعديل مستخدم', addSerials: 'إضافة سيريالات', saveStockCount: 'جرد', openShift: 'فتح وردية', closeShift: 'إغلاق وردية',
-                setConfig: 'إعداد', stockTransfer: 'تحويل مخزون', backupNow: 'نسخة احتياطية'
+                setConfig: 'إعداد', stockTransfer: 'تحويل مخزون', saveSupplier: 'حفظ مورد', paySupplier: 'سداد مورد',
+                saveCustomer: 'حفظ عميل', setup: 'إعداد النظام', restore: 'استعادة نسخة'
             })[a] || a;
         },
 
@@ -232,7 +214,6 @@
         saleReturnTotal(s) { return U.sum(this.returnsFor(s), r => r.Total); },
         returnItems(r) { return U.parseJSON(r && r.Items_JSON, []) || []; },
         openReturn(s, exchange = false) {
-            if (!this.requireExt()) return;
             const lines = this.saleItems(s).map(it => {
                 const max = Math.max(0, U.num(it.qty) - this.returnedQty(s, it.code));
                 return { code: it.code, name: it.name || (this.invByCode(it.code) || {}).Product_Name || it.code, price: U.num(it.price), sold: U.num(it.qty), max, qty: 0, serial: it.serial || '' };
@@ -255,9 +236,9 @@
             const total = this.retTotal;
             const payload = { invoiceId: f.invoiceId, customer: f.customer, items, refundMethod: f.exchange ? 'Cash' : f.refundMethod, walletName: f.walletName, reason: f.reason || (f.exchange ? 'استبدال' : '') };
             const res = await this.callApi('processReturn', payload);
-            if (res && (res.success || res.offline)) {
+            if (res && res.success) {
                 this.formOrig.return = U.clone(f);
-                if (!res.offline) { this.showToast('تم تسجيل المرتجع بقيمة ' + U.money(total)); this.fetchData(); }
+                { this.showToast('تم تسجيل المرتجع بقيمة ' + U.money(total)); this.fetchData(); }
                 if (f.exchange) {
                     this.checkout.customer = f.customer && f.customer !== 'عميل نقدي' ? f.customer : '';
                     this.pos.exchangeCredit = total;
@@ -288,7 +269,7 @@
         serialRec(serial) { return this._serIndex().bySerial.get(String(serial).trim()); },
         productExtra(code) { return (this.data.ProductExtras || []).find(x => String(x.Code) === String(code)) || null; },
         isTracked(item) {
-            if (!item || !this.hasExt) return false;
+            if (!item) return false;
             const x = this.productExtra(item.Code || item.code);
             return x ? /^(true|1|yes)$/i.test(String(x.Track_Serial)) : false;
         },
@@ -303,7 +284,6 @@
         },
         serialForm: { code: '', text: '' },
         openAddSerials(code) {
-            if (!this.requireExt()) return;
             this.serialForm = { code, text: '' };
             this.openDialog('serials');
         },
@@ -314,9 +294,9 @@
             const serials = U.uniq(this.serialForm.text.split(/[\s,;]+/).map(s => s.trim()).filter(Boolean));
             if (!serials.length) return this.showToast('أدخل رقم IMEI واحداً على الأقل', 'error');
             const res = await this.callApi('addSerials', { code: this.serialForm.code, serials });
-            if (res && (res.success || res.offline)) {
+            if (res && res.success) {
                 this.closeDialog();
-                if (!res.offline) {
+                {
                     this.showToast('تمت إضافة ' + (res.added || serials.length) + ' رقم' + (res.duplicates && res.duplicates.length ? ' • مكرر: ' + res.duplicates.join(', ') : ''), res.duplicates && res.duplicates.length ? 'warning' : 'success');
                     this.fetchData();
                 }
@@ -359,7 +339,7 @@
         // Stock count (inventory adjustment)
         // =================================================================
         _countDraft() { return { _key: null, lines: [], note: '', apply: true, search: '', category: '' }; },
-        newCount() { if (this.requireExt()) this.openForm('count', null, this._countDraft()); },
+        newCount() { this.openForm('count', null, this._countDraft()); },
         get countFiltered() {
             const f = this.forms.count; if (!f || !f.search) return [];
             const t = U.norm(f.search);
@@ -462,26 +442,25 @@
             return { cashSales, salesCount, otherSales, expenses, refunds, net: U.num(s.Opening_Cash) + cashSales - expenses - refunds };
         },
         openShiftDialog() {
-            if (!this.requireExt()) return;
             const s = this.currentShift;
             this.shiftForm = { openingCash: this.shopCash, counted: '', note: '', adjustCash: true };
             this.openDialog(s ? 'shiftClose' : 'shiftOpen');
         },
         async submitOpenShift() {
             const res = await this.callApi('openShift', { openingCash: U.num(this.shiftForm.openingCash), note: this.shiftForm.note });
-            if (res && (res.success || res.offline)) { this.closeDialog(); if (!res.offline) { this.showToast('تم فتح الوردية'); this.fetchData(); } }
+            if (res && res.success) { this.closeDialog(); { this.showToast('تم فتح الوردية'); this.fetchData(); } }
             else this.showToast((res && res.error) || 'تعذر فتح الوردية', 'error');
         },
         async submitCloseShift() {
             const s = this.currentShift, f = this.shiftForm;
             if (f.counted === '' || isNaN(f.counted)) return this.showToast('أدخل النقدية الفعلية بالدرج', 'error');
             const res = await this.callApi('closeShift', { id: s.ID, expected: this.shopCash, counted: U.num(f.counted), note: f.note, adjustCash: f.adjustCash });
-            if (res && (res.success || res.offline)) {
+            if (res && res.success) {
                 this.closeDialog();
                 const diff = U.num(f.counted) - this.shopCash;
                 if (f.adjustCash) this.shopCash = U.num(f.counted);
                 this.showToast(diff === 0 ? 'تم إغلاق الوردية — الدرج مطابق' : 'تم إغلاق الوردية — ' + (diff > 0 ? 'زيادة ' : 'عجز ') + U.money(Math.abs(diff)), diff === 0 ? 'success' : 'warning');
-                if (!res.offline) this.fetchData();
+                this.fetchData();
             } else this.showToast((res && res.error) || 'تعذر إغلاق الوردية', 'error');
         },
 
@@ -536,7 +515,6 @@
         loadTplForm() { this.tplForm = { reminder: this.tpl('reminder'), ready: this.tpl('ready'), statement: this.tpl('statement'), shop: this.shopName, creditDefault: this.cfg('credit_default', '') }; },
         async saveTemplates() {
             const f = this.tplForm;
-            if (!this.requireExt()) return;
             await this.setCfg('tpl_reminder', f.reminder);
             await this.setCfg('tpl_ready', f.ready);
             await this.setCfg('tpl_statement', f.statement);
@@ -574,19 +552,73 @@
         },
 
         // =================================================================
-        // Backups
+        // Backups: download the whole database as a JSON file / restore it
         // =================================================================
-        backups: null,
-        async loadBackups() {
-            if (!this.requireExt()) return;
-            const res = await this.callApi('listBackups');
-            if (res && res.success) this.backups = res; else this.showToast((res && res.error) || 'تعذر جلب النسخ', 'error');
+        lastBackup: localStorage.getItem('2m_last_backup') || '',
+        downloadBackup() {
+            const dump = Server.exportData();
+            const blob = new Blob([JSON.stringify(dump)], { type: 'application/json' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = '2m-erp-backup-' + U.today() + '.json';
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+            this.lastBackup = new Date().toISOString();
+            localStorage.setItem('2m_last_backup', this.lastBackup);
+            const n = Object.values(dump.tables).reduce((t, r) => t + r.length, 0);
+            this.showToast('تم تنزيل نسخة احتياطية (' + n + ' سجل)');
         },
-        async backupNow() {
-            if (!this.requireExt()) return;
-            const res = await this.callApi('backupNow');
-            if (res && res.success) { this.showToast('تم إنشاء نسخة احتياطية: ' + res.name); this.loadBackups(); }
-            else this.showToast((res && res.error) || 'تعذر إنشاء النسخة', 'error');
+        get backupDue() { return !this.lastBackup || (Date.now() - new Date(this.lastBackup).getTime()) > 7 * 864e5; },
+        restoreBackup(ev) {
+            const file = ev.target.files && ev.target.files[0];
+            ev.target.value = '';
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+                const obj = U.parseJSON(reader.result, null);
+                if (!obj || !obj.tables) return this.showToast('ملف النسخة غير صالح', 'error');
+                const n = Object.values(obj.tables).reduce((t, r) => t + (r || []).length, 0);
+                this.showConfirm('استعادة ' + n + ' سجل من نسخة ' + U.datetime(obj.exported) + '؟ السجلات الحالية بنفس المعرّف ستُستبدل.', async () => {
+                    this.loadingCount++; this.loading = true;
+                    const res = await Server.restoreData(obj, this.apiCtx);
+                    this.loadingCount = Math.max(0, this.loadingCount - 1); this.loading = this.loadingCount > 0;
+                    if (res.success) this.showToast('تمت استعادة ' + res.count + ' سجل');
+                    else this.showToast(res.error || 'تعذرت الاستعادة', 'error');
+                });
+            };
+            reader.readAsText(file);
+        },
+
+        // =================================================================
+        // Suppliers & customers (create / edit / pay)
+        // =================================================================
+        supForm: { id: '', name: '', phone: '' },
+        openSupplierDialog(s) { this.supForm = s ? { id: s.ID, name: s.Name || '', phone: s.Phone || '' } : { id: '', name: '', phone: '' }; this.openDialog('supplierEdit'); },
+        async saveSupplierDialog() {
+            const f = this.supForm;
+            if (!f.name.trim()) return this.showToast('اسم المورد مطلوب', 'error');
+            const res = await this.callApi('saveSupplier', { id: f.id || undefined, name: f.name, phone: f.phone });
+            if (res && res.success) { this.closeDialog(); this.showToast(f.id ? 'تم تحديث المورد' : 'تمت إضافة المورد'); }
+            else this.showToast((res && res.error) || 'تعذر الحفظ', 'error');
+        },
+        supPayForm: { supplierId: '', name: '', amount: '', method: 'Cash', walletName: '', note: '' },
+        openPaySupplier(s) { this.supPayForm = { supplierId: s.ID, name: s.Name, amount: U.num(s.Balance) > 0 ? U.num(s.Balance) : '', method: 'Cash', walletName: '', note: '' }; this.openDialog('supplierPay'); },
+        async submitPaySupplier() {
+            const f = this.supPayForm;
+            if (!U.num(f.amount)) return this.showToast('أدخل المبلغ', 'error');
+            if (f.method === 'Wallet' && !f.walletName) return this.showToast('اختر المحفظة', 'error');
+            const res = await this.callApi('paySupplier', f);
+            if (res && res.success) { this.closeDialog(); this.showToast('تم تسجيل سداد ' + U.money(f.amount) + ' للمورد'); }
+            else this.showToast((res && res.error) || 'تعذر التسجيل', 'error');
+        },
+        custForm: { name: '', phone: '', editing: false },
+        openCustomerDialog(c) { this.custForm = c ? { name: c.name, phone: c.phone || '', editing: true } : { name: '', phone: '', editing: false }; this.openDialog('customerEdit'); },
+        async saveCustomerDialog() {
+            const f = this.custForm;
+            if (!f.name.trim()) return this.showToast('اسم العميل مطلوب', 'error');
+            const res = await this.callApi('saveCustomer', f);
+            if (res && res.success) { this.closeDialog(); this.showToast(f.editing ? 'تم تحديث بيانات العميل' : 'تمت إضافة العميل'); }
+            else this.showToast((res && res.error) || 'تعذر الحفظ', 'error');
         },
 
         // =================================================================

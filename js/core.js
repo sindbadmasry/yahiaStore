@@ -1,11 +1,9 @@
 /* =====================================================================
-   Core: state, backend API (Google Apps Script), offline queue, auth,
+   Core: state, embedded server bridge (Firebase), auth, live sync,
    navigation (with browser/Android back support), dialogs, notifications.
    ===================================================================== */
-const API_URL = "https://script.google.com/macros/s/AKfycbzNTEg8fiuwfd8WgnTbF_FGhTXBsRTwj8jdDC9yPtotf6dLm_nnP1VZvMZkf2EfK0RW/exec";
-const APP_VERSION = '7.0.0';
-const EMPTY_DATA = () => ({ Inventory: [], Maintenance: [], Wallets: [], Sales: [], Settings: [], Users: [], Expenses: [], Customers: [], Installments: [], Suppliers: [], Purchases: [], SupplierPayments: [], Returns: [], Serials: [], StockCounts: [], Shifts: [], Audit: [], Config: [], BranchStock: [], Transfers: [], ProductExtras: [], MaintLog: [] });
-const READ_ACTIONS = ['getAllData', 'login', 'listBackups', 'ping'];
+const APP_VERSION = '8.0.0';
+const EMPTY_DATA = () => { const d = {}; Server.TABLES.forEach(t => { d[t] = []; }); return d; };
 
 window.CoreMixin = {
     // ---------- State ----------
@@ -14,7 +12,10 @@ window.CoreMixin = {
     loadingCount: 0,
     isLoggedIn: false,
     isOnline: navigator.onLine,
-    offlineQueue: U.parseJSON(localStorage.getItem('2m_offline_queue'), []) || [],
+    pendingSync: false,     // local writes not yet uploaded (offline)
+    authReady: false,
+    needsSetup: false,
+    setupForm: { shop: '', username: '', password: '', password2: '', cash: '' },
     user: { username: '', role: '' },
     currentStore: localStorage.getItem('2m_store') || 'الرئيسي',
     loginForm: { username: '', password: '' },
@@ -66,141 +67,137 @@ window.CoreMixin = {
         if (cb) setTimeout(cb, 0);
     },
 
-    // ---------- API (offline-first wrapper) ----------
+    // ---------- Server bridge ----------
+    get apiCtx() { return { user: this.user.username, store: this.currentStore, uid: this.user.uid, isAdmin: this.isAdmin }; },
     async callApi(action, dataObj = {}) {
-        const payloadData = U.clean(dataObj);
-        payloadData.auditStore = this.currentStore;
-        payloadData.auditUser = this.user.username;
-        payloadData.auditTime = new Date().toISOString();
-
-        const queueable = !READ_ACTIONS.includes(action) && action !== 'backupNow';
-        // Unique id per write: the server extension ignores re-sends of the same operation
-        if (queueable && !payloadData.clientOpId) payloadData.clientOpId = U.uid();
-        const enqueue = (msg) => {
-            this.offlineQueue.push({ action, data: payloadData, timestamp: Date.now() });
-            localStorage.setItem('2m_offline_queue', JSON.stringify(this.offlineQueue));
-            this.showToast(msg, 'warning');
-            return { success: true, offline: true };
-        };
-
-        if (!this.isOnline && queueable) return enqueue('أنت غير متصل. تم حفظ العملية محلياً للمزامنة');
-
         this.loadingCount++; this.loading = true;
         try {
-            const response = await fetch(API_URL, {
-                method: 'POST',
-                body: JSON.stringify({ action, data: payloadData }),
-                headers: { 'Content-Type': 'text/plain;charset=utf-8' } // avoids CORS preflight on Apps Script
-            });
-            return await response.json();
-        } catch (error) {
-            if (queueable) return enqueue('حدث خطأ بالاتصال، تم الحفظ في طابور العمليات');
-            this.showToast('فشل الاتصال بالخادم، تأكد من اتصالك بالإنترنت', 'error');
-            return { success: false, error: error.message };
+            const res = await Server.call(action, U.clean(dataObj), this.apiCtx);
+            if (res && res.success && res.queued) this.showToast('تم الحفظ على هذا الجهاز وسيُرفع تلقائياً عند عودة الاتصال', 'warning');
+            return res;
+        } catch (e) {
+            return { success: false, error: Server.errMsg(e) };
         } finally {
             this.loadingCount = Math.max(0, this.loadingCount - 1);
             this.loading = this.loadingCount > 0;
         }
     },
-    /** Run an API write, toast, refresh. Returns true on success (or queued offline). */
+    /** Run a write, toast. Returns true on success. */
     async apiWrite(action, payload, okMsg, errMsg) {
         const res = await this.callApi(action, payload);
-        if (res && (res.success || res.offline)) {
-            if (!res.offline) this.showToast(okMsg);
-            if (!res.offline) this.fetchData();
-            return true;
-        }
+        if (res && res.success) { this.showToast(okMsg); return true; }
         this.showToast((res && res.error) || errMsg || 'حدث خطأ غير متوقع', 'error');
         return false;
     },
-    async syncOfflineQueue() {
-        if (this.offlineQueue.length === 0 || !this.isOnline) return;
-        this.showToast(`جاري مزامنة ${this.offlineQueue.length} عملية معلقة...`, 'warning');
-        const queue = [...this.offlineQueue];
-        this.offlineQueue = [];
-        localStorage.removeItem('2m_offline_queue');
-        for (const item of queue) {
-            // send the original payload (keeps original audit time)
-            const res = await this.callApi(item.action, item.data);
-            if (res && res.offline) break; // connection dropped again; remaining items stay queued below
-        }
-        if (this.offlineQueue.length === 0) this.showToast('تمت المزامنة بنجاح!');
-        this.fetchData();
+
+    // ---------- Data (live: pushed by the server listeners) ----------
+    onServerData(ev) {
+        this.data = Object.assign(EMPTY_DATA(), ev.tables);
+        const cash = (this.data.Settings || []).find(s => s.Key === 'Shop_Cash');
+        this.shopCash = cash ? Number(cash.Value || 0) : 0;
+        this.pendingSync = ev.pending;
+        this.dataVersion++;
+        if (ev.loaded && !ev.offline) this.lastSync = new Date();
+        if (this.loadingData && ev.loaded) { this.loadingData = false; this.loadingCount = Math.max(0, this.loadingCount - 1); this.loading = this.loadingCount > 0; }
     },
-    clearOfflineQueue() {
-        this.showConfirm('سيتم حذف جميع العمليات المعلقة نهائياً دون إرسالها. متابعة؟', () => {
-            this.offlineQueue = [];
-            localStorage.removeItem('2m_offline_queue');
-            this.showToast('تم مسح طابور العمليات', 'warning');
+    loadingData: false,
+    startLiveData() {
+        this.loadingData = true; this.loadingCount++; this.loading = true;
+        let warned = false;
+        Server.startSync(this.isAdmin, ev => this.onServerData(ev), (table, err, msg) => {
+            if (this.loadingData) { this.loadingData = false; this.loadingCount = Math.max(0, this.loadingCount - 1); this.loading = this.loadingCount > 0; }
+            if (!warned) { warned = true; this.showToast('تعذر تحميل البيانات: ' + msg, 'error'); }
         });
     },
-
-    // ---------- Data ----------
-    async fetchData() {
-        const res = await this.callApi('getAllData');
-        if (res && !res.error && typeof res === 'object') {
-            const data = Object.assign(EMPTY_DATA(), res);
-            Object.keys(data).forEach(table => {
-                if (Array.isArray(data[table])) data[table].forEach((r, i) => {
-                    if (r && typeof r === 'object' && !Array.isArray(r)) {
-                        Object.defineProperty(r, '_i', { value: i, enumerable: false });
-                    }
-                });
-            });
-            this.data = data;
-            const cash = (data.Settings || []).find(s => s.Key === 'Shop_Cash' || s.Setting_Name === 'Shop_Cash' || s[0] === 'Shop_Cash');
-            this.shopCash = cash ? Number(cash.Value || cash[1] || 0) : 0;
-            this.dataVersion++;
-            this.lastSync = new Date();
-            try { localStorage.setItem('2m_cache', JSON.stringify(res)); } catch (e) { /* quota */ }
-        }
-    },
-    loadCachedData() {
-        const cached = U.parseJSON(localStorage.getItem('2m_cache'), null);
-        if (cached) {
-            this.data = Object.assign(EMPTY_DATA(), cached);
-            const cash = (this.data.Settings || []).find(s => s.Key === 'Shop_Cash' || s.Setting_Name === 'Shop_Cash');
-            this.shopCash = cash ? Number(cash.Value || 0) : 0;
-            this.dataVersion++;
-        }
-    },
+    /** Data is live; this only refreshes the "last sync" mark (kept for the refresh buttons). */
+    fetchData() { if (this.isOnline && !this.pendingSync) this.lastSync = new Date(); },
 
     // ---------- Auth ----------
     initCore() {
         this.applyTheme();
-        window.addEventListener('online', () => { this.isOnline = true; this.syncOfflineQueue(); });
-        window.addEventListener('offline', () => { this.isOnline = false; this.showToast('أنت الآن في وضع عدم الاتصال', 'error'); });
+        window.addEventListener('online', () => { this.isOnline = true; this.showToast('عاد الاتصال — تتم المزامنة تلقائياً'); });
+        window.addEventListener('offline', () => { this.isOnline = false; this.showToast('أنت الآن في وضع عدم الاتصال — العمليات تُحفظ على الجهاز', 'warning'); });
         window.addEventListener('popstate', (e) => this.onPopState(e));
         this.$watch('currentStore', v => localStorage.setItem('2m_store', v));
+        Server.onLateError = msg => this.showToast('لم تُحفظ عملية على الخادم: ' + msg, 'error');
 
+        // optimistic start with the last session while Firebase restores the login
         const saved = U.parseJSON(localStorage.getItem('2m_session'), null);
-        if (saved && saved.username) {
-            this.user = saved; this.isLoggedIn = true;
-            this.loadCachedData();
-            this.fetchData();
-            this.syncOfflineQueue();
-            this.restoreFromHash();
-        }
+        if (saved && saved.username && saved.uid) { this.user = saved; this.isLoggedIn = true; this.restoreFromHash(); }
+        Server.onAuth(async fbUser => {
+            if (!fbUser) {
+                if (this.isLoggedIn) this._endSession();
+                this.authReady = true;
+                this.needsSetup = await Server.needsSetup();
+                return;
+            }
+            let s = null;
+            try { s = await Server.currentSession(); } catch (e) { s = null; }
+            if (s && !s.active) { this.showToast('هذا الحساب موقوف، راجع المدير', 'error'); await Server.logout(); return; }
+            if (!s && !saved) { this.authReady = true; return; } // signing in: login() takes over
+            this._beginSession(s || saved);
+            this.authReady = true;
+        });
     },
+    _beginSession(u) {
+        const first = !this.isLoggedIn || !this._liveStarted;
+        this.user = { username: u.username, role: u.role, store: u.store, uid: u.uid };
+        localStorage.setItem('2m_session', JSON.stringify(this.user));
+        if (!localStorage.getItem('2m_store') && u.store) this.currentStore = u.store;
+        this.isLoggedIn = true;
+        if (first) { this._liveStarted = true; this.startLiveData(); }
+    },
+    _endSession() {
+        Server.stopSync();
+        this._liveStarted = false;
+        localStorage.removeItem('2m_session');
+        this.isLoggedIn = false;
+        this.user = { username: '', role: '' };
+        this.data = EMPTY_DATA();
+    },
+    _liveStarted: false,
     async login() {
         if (!this.loginForm.username || !this.loginForm.password) return this.showToast('أدخل بيانات الدخول كاملة', 'error');
-        const res = await this.callApi('login', this.loginForm);
+        this.loadingCount++; this.loading = true;
+        const res = await Server.login(this.loginForm.username, this.loginForm.password);
+        this.loadingCount = Math.max(0, this.loadingCount - 1); this.loading = this.loadingCount > 0;
         if (res && res.success) {
-            this.user = res.user; this.isLoggedIn = true;
-            localStorage.setItem('2m_session', JSON.stringify(res.user));
             this.loginForm.password = '';
-            this.fetchData();
+            this._beginSession(res.user);
             history.replaceState({ nav: U.clone(this.nav) }, '', '#');
             this.showToast('مرحباً بك في النظام');
         } else { this.showToast(res && res.error ? res.error : 'بيانات غير صحيحة', 'error'); }
     },
+    async submitSetup() {
+        const f = this.setupForm;
+        if (!f.username || !f.password) return this.showToast('أدخل اسم المستخدم وكلمة المرور', 'error');
+        if (f.password !== f.password2) return this.showToast('كلمتا المرور غير متطابقتين', 'error');
+        this.loadingCount++; this.loading = true;
+        const res = await Server.setupAdmin(f);
+        this.loadingCount = Math.max(0, this.loadingCount - 1); this.loading = this.loadingCount > 0;
+        if (res && res.success) {
+            this.needsSetup = false;
+            this.setupForm = { shop: '', username: '', password: '', password2: '', cash: '' };
+            this._beginSession(res.user);
+            this.showToast('تم إعداد النظام بنجاح — مرحباً بك');
+        } else this.showToast((res && res.error) || 'تعذر إعداد النظام', 'error');
+    },
     logout() {
-        this.showConfirm('تسجيل الخروج من النظام؟', () => {
-            localStorage.removeItem('2m_session');
-            localStorage.removeItem('2m_cache');
+        this.showConfirm('تسجيل الخروج من النظام؟', async () => {
+            await Server.logout();
+            this._endSession();
             location.hash = '';
             location.reload();
         }, false);
+    },
+    pwForm: { current: '', next: '', next2: '' },
+    openPasswordDialog() { this.pwForm = { current: '', next: '', next2: '' }; this.userMenuOpen = false; this.openDialog('password'); },
+    async submitPassword() {
+        const f = this.pwForm;
+        if (f.next !== f.next2) return this.showToast('كلمتا المرور غير متطابقتين', 'error');
+        const res = await this.callApi('changePassword', { current: f.current, next: f.next });
+        if (res && res.success) { this.closeDialog(); this.showToast('تم تغيير كلمة المرور'); }
+        else this.showToast((res && res.error) || 'تعذر تغيير كلمة المرور', 'error');
     },
 
     // ---------- Navigation ----------

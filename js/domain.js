@@ -1,8 +1,6 @@
 /* =====================================================================
-   Business logic. All backend actions & payloads are unchanged from the
-   original app (saveProduct, processSale, saveMaintenance, addExpense,
-   updateSettings, walletTransaction, payInstallment, addInstallmentPenalty,
-   saveNewInstallmentContract, savePurchaseInvoice).
+   Business logic of the screens. Writes go through callApi(action, data),
+   handled by the embedded server (js/server.js).
    ===================================================================== */
 (function () {
     const PAY_LABELS = { Cash: 'كاش', Wallet: 'محفظة', Credit: 'آجل', Installment: 'تقسيط' };
@@ -307,12 +305,12 @@
             }
             const payload = { items: this.cart.map(l => { const o = { code: l.code, name: l.name, price: l.price, qty: l.qty, max: l.max }; if (l.tracked) { o.serial = l.serial; o.warrantyMonths = l.warrantyMonths; } return o; }), total: this.cartTotal, checkoutDetails: c };
             const res = await this.callApi('processSale', payload);
-            if (res && (res.success || res.offline)) {
-                this.pos.lastOrder = { lines: U.clone(this.cart), total: this.cartTotal, checkout: U.clone(c), date: new Date().toISOString(), ref: res.invoiceId || res.id || '', offline: !!res.offline, exchangeCredit: U.num(this.pos.exchangeCredit) };
+            if (res && res.success) {
+                this.pos.lastOrder = { lines: U.clone(this.cart), total: this.cartTotal, checkout: U.clone(c), date: new Date().toISOString(), ref: res.invoiceId || res.id || '', offline: !!res.queued, exchangeCredit: U.num(this.pos.exchangeCredit) };
                 this.cart = []; this.pos.selected = -1; this.pos.exchangeCredit = 0;
                 this.checkout.customer = '';
                 this.pos.screen = 'receipt';
-                if (!res.offline) { this.showToast('تم اعتماد الفاتورة بنجاح'); this.fetchData(); }
+                { this.showToast('تم اعتماد الفاتورة بنجاح'); this.fetchData(); }
             } else this.showToast((res && res.error) || 'حدث خطأ غير متوقع أثناء إتمام العملية', 'error');
         },
         newOrder() { this.pos.screen = 'products'; this.pos.mobileView = 'products'; this.pos.lastOrder = null; },
@@ -347,10 +345,9 @@
             if (!f.description || !f.amount) return this.showToast('أدخل البيان والمبلغ', 'error');
             if (f.paymentMethod === 'Wallet' && !f.walletName) return this.showToast('يرجى اختيار المحفظة المراد الخصم منها', 'error');
             const res = await this.callApi('addExpense', f);
-            if (res && (res.success || res.offline)) {
-                if (f.paymentMethod === 'Cash') this.shopCash -= U.num(f.amount);
+            if (res && res.success) {
                 this.closeDialog();
-                if (!res.offline) { this.showToast('تم تسجيل المصروف بنجاح'); this.fetchData(); }
+                { this.showToast('تم تسجيل المصروف بنجاح'); this.fetchData(); }
             } else this.showToast((res && res.error) || 'حدث خطأ في التسجيل', 'error');
         },
         expDesc(e) { return e.Description || e.description || e.Item || e.Notes || e.Name || '—'; },
@@ -360,7 +357,7 @@
             const v = this.cashForm.value;
             if (v === '' || isNaN(v)) return this.showToast('أدخل رقماً صحيحاً', 'error');
             const res = await this.callApi('updateSettings', { key: 'Shop_Cash', value: Number(v) });
-            if (res && (res.success || res.offline)) {
+            if (res && res.success) {
                 this.shopCash = Number(v);
                 this.closeDialog();
                 this.showToast('تم تسوية رصيد الدرج بنجاح');
@@ -395,9 +392,9 @@
             const f = this.wTxForm;
             if (!f.wallet || !f.amount) return this.showToast('اختر المحفظة وأدخل المبلغ', 'error');
             const res = await this.callApi('walletTransaction', f);
-            if (res && (res.success || res.offline)) {
+            if (res && res.success) {
                 this.closeDialog();
-                if (!res.offline) { this.showToast('تم حفظ حركة المحفظة بنجاح'); this.fetchData(); }
+                { this.showToast('تم حفظ حركة المحفظة بنجاح'); this.fetchData(); }
             } else this.showToast((res && res.error) || 'خطأ في معالجة العملية', 'error');
         },
 
@@ -464,9 +461,9 @@
             if (!f.amount) return this.showToast('أدخل مبلغ الدفعة', 'error');
             if (f.method === 'Wallet' && !f.walletName) return this.showToast('اختر المحفظة المستلمة', 'error');
             const res = await this.callApi('payInstallment', { id: this.activeInstDetails.ID, ...f });
-            if (res && (res.success || res.offline)) {
+            if (res && res.success) {
                 this.closeDialog();
-                if (!res.offline) { this.showToast('تم سداد الدفعة بنجاح'); this.fetchData(); }
+                { this.showToast('تم سداد الدفعة بنجاح'); this.fetchData(); }
             } else this.showToast((res && res.error) || 'خطأ في تسجيل الدفعة', 'error');
         },
         openPenalty(contract) { this.activeInstDetails = contract; this.penaltyForm = { amount: '' }; this.openDialog('penalty'); },
@@ -474,9 +471,9 @@
             const a = this.penaltyForm.amount;
             if (!a || isNaN(a)) return this.showToast('أدخل مبلغ الغرامة', 'error');
             const res = await this.callApi('addInstallmentPenalty', { id: this.activeInstDetails.ID, amount: a });
-            if (res && (res.success || res.offline)) {
+            if (res && res.success) {
                 this.closeDialog();
-                if (!res.offline) { this.showToast('تمت إضافة غرامة التأخير بنجاح'); this.fetchData(); }
+                { this.showToast('تمت إضافة غرامة التأخير بنجاح'); this.fetchData(); }
             } else this.showToast((res && res.error) || 'تعذر إضافة الغرامة', 'error');
         },
         _contractDraft() { return { _key: null, customer: '', invoiceId: '', total: '', deposit: '', months: 1, startDate: U.today() }; },
@@ -609,7 +606,7 @@
             (this.data.Expenses || []).forEach(e => out.push({ _k: 'e' + e._i, date: e.Date, journal: 'المصروفات', label: this.expDesc(e), method: this.expMethod(e) === 'Wallet' ? 'محفظة' : 'نقدية', debit: 0, credit: U.num(e.Amount || e.amount), user: e.User || e.auditUser || '' }));
             (this.data.Wallets || []).forEach(w => {
                 const sign = this.walletTxSign(w);
-                if (!sign) return;
+                if (!sign || w.Source) return; // automatic movements are already counted by their sale / expense / return
                 out.push({ _k: 'w' + w._i, date: w.Date, journal: 'المحافظ', label: (w.Type || '') + ' - ' + (w.Wallet_Name || w.Name || '') + (w.Notes ? ' (' + w.Notes + ')' : ''), method: 'محفظة', debit: sign > 0 ? U.num(w.Amount) : 0, credit: sign < 0 ? U.num(w.Amount) : 0, user: w.User || '' });
             });
             (this.data.Purchases || []).forEach(p => {
@@ -620,7 +617,8 @@
                 if (r.Refund_Method === 'Debt') return;
                 out.push({ _k: 'r' + r._i, date: r.Date, journal: 'المرتجعات', label: 'مرتجع فاتورة ' + (r.Invoice_ID || '') + ' - ' + (r.Customer || 'عميل نقدي'), method: r.Refund_Method === 'Wallet' ? 'محفظة' : 'نقدية', debit: 0, credit: U.num(r.Total), user: r.User || '', Store: r.Store, src: { form: 'return', rec: r } });
             });
-            (this.data.SupplierPayments || []).forEach(p => out.push({ _k: 'sp' + p._i, date: p.Date, journal: 'المشتريات', label: 'سداد مورد - ' + (p.Supplier_Name || p.Supplier_ID || ''), method: 'نقدية', debit: 0, credit: U.num(p.Amount), user: p.User || '' }));
+            (this.data.SupplierPayments || []).forEach(p => out.push({ _k: 'sp' + p._i, date: p.Date, journal: 'المشتريات', label: 'سداد مورد - ' + (p.Supplier_Name || p.Supplier_ID || ''), method: p.Method === 'Wallet' ? 'محفظة' : 'نقدية', debit: 0, credit: U.num(p.Amount), user: p.User || '', Store: p.Store }));
+            (this.data.InstPayments || []).forEach(p => out.push({ _k: 'ip' + p._i, date: p.Date, journal: 'الأقساط', label: 'تحصيل قسط - عقد ' + (p.Contract_ID || '') + ' - ' + (p.Customer || ''), method: p.Method === 'Wallet' ? 'محفظة' : 'نقدية', debit: U.num(p.Amount), credit: 0, user: p.User || '', Store: p.Store }));
             return out;
         },
         openJournal(j) { if (j.src) this.openForm(j.src.form, j.src.rec, { _key: this.recKey(j.src.form, j.src.rec), tab: 'lines' }); },
