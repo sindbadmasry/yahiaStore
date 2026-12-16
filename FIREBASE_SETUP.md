@@ -11,6 +11,26 @@
    أو من سطر الأوامر: `firebase deploy --only firestore:rules`.
 4. **السماح بنطاق الموقع:** Authentication ← Settings ← **Authorized domains** ← Add domain ← أضف `sindbadmasry.github.io`.
 
+## الاستضافة على Firebase Hosting
+
+رابط التطبيق: **https://step-ecbb5.web.app** (أو https://step-ecbb5.firebaseapp.com).
+هذان النطاقان مسموحان لتسجيل الدخول تلقائياً.
+
+### النشر التلقائي من GitHub (يتم عند كل تحديث على main)
+1. فعّل الاستضافة: Build ← **Hosting** ← Get started (اضغط Next حتى النهاية، ولا تحتاج تشغيل أي أمر).
+2. أنشئ مفتاح حساب خدمة: ⚙️ Project settings ← **Service accounts** ← **Generate new private key**، فيتم تنزيل ملف JSON.
+3. في GitHub: المستودع ← Settings ← Secrets and variables ← Actions ← **New repository secret**:
+   - الاسم: `FIREBASE_SERVICE_ACCOUNT_STEP_ECBB5`
+   - القيمة: محتوى ملف JSON كاملاً.
+4. من تبويب **Actions** في المستودع ← «Deploy to Firebase Hosting» ← **Run workflow**. بعدها يُنشر تلقائياً مع كل تحديث.
+
+### أو النشر يدوياً من الكمبيوتر
+```
+npm i -g firebase-tools
+firebase login
+firebase deploy --only hosting,firestore:rules
+```
+
 ## أول تشغيل
 
 افتح التطبيق، وستظهر شاشة **«إعداد النظام لأول مرة»**. أدخل فيها اسم المحل، واسم مستخدم وكلمة مرور المدير، ورصيد الدرج.
