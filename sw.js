@@ -2,7 +2,7 @@
    - App shell & vendored libs: cache-first (versioned).
    - index.html / navigations: network-first, fallback to cache (so updates arrive).
    - Google Apps Script API & non-GET requests: never cached. */
-const CACHE_NAME = 'step-v6.0.0';
+const CACHE_NAME = 'step-v7.0.0';
 const APP_SHELL = [
   './',
   './index.html',
@@ -14,6 +14,7 @@ const APP_SHELL = [
   './js/core.js',
   './js/engine.js',
   './js/domain.js',
+  './js/ext.js',
   './js/registry.js',
   './js/main.js',
   './vendor/alpine.min.js',

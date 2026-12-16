@@ -21,6 +21,7 @@
     <script src="js/core.js"></script>
     <script src="js/engine.js"></script>
     <script src="js/domain.js"></script>
+    <script src="js/ext.js"></script>
     <script src="js/registry.js"></script>
     <script src="js/main.js"></script>
     <script src="vendor/alpine.min.js" defer></script>
@@ -74,6 +75,7 @@
                         <i class="fa-solid fa-cloud-arrow-up"></i><span class="o-counter" x-text="offlineQueue.length"></span>
                     </button>
                     <button class="o-nav-btn" x-show="isAdmin || true" @click="openPos()" title="نقطة البيع"><i class="fa-solid fa-cash-register"></i></button>
+                    <span class="o-nav-btn d-mobile-none" x-show="branchFilter" x-cloak title="عرض بيانات فرع واحد"><span class="badge badge-warning" x-text="branchFilter"></span></span>
                     <button class="o-nav-btn" @click="fetchData()" title="تحديث البيانات"><i class="fa-solid fa-rotate" :class="loading ? 'fa-spin' : ''"></i></button>
                     <div class="o-dropdown" @click.outside="userMenuOpen = false">
                         <button class="o-nav-btn" @click="userMenuOpen = !userMenuOpen">
@@ -82,7 +84,13 @@
                         </button>
                         <div class="o-dropdown-menu end" x-show="userMenuOpen" x-cloak>
                             <div class="o-dropdown-header" x-text="user.username + ' — ' + (isAdmin ? 'مدير' : 'موظف')"></div>
-                            <div class="o-dropdown-item"><i class="fa-solid fa-building text-muted"></i> فرع: <b x-text="currentStore"></b></div>
+                            <div class="o-dropdown-item"><i class="fa-solid fa-building text-muted"></i> فرع العمل:
+                                <select class="o-select o-select-inline" x-model="currentStore" @click.stop><template x-for="b in branches" :key="b"><option :value="b" x-text="b"></option></template></select>
+                            </div>
+                            <div class="o-dropdown-item" x-show="isAdmin && branches.length > 1"><i class="fa-solid fa-filter text-muted"></i> عرض بيانات:
+                                <select class="o-select o-select-inline" x-model="branchFilter" @click.stop><option value="">كل الفروع</option><template x-for="b in branches" :key="b"><option :value="b" x-text="b"></option></template></select>
+                            </div>
+                            <button class="o-dropdown-item" @click="toggleTheme()"><i class="fa-solid text-muted" :class="theme === 'dark' ? 'fa-sun' : 'fa-moon'"></i> <span x-text="theme === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن'"></span></button>
                             <div class="o-dropdown-divider"></div>
                             <button class="o-dropdown-item" x-show="isAdmin" @click="openApp('settings')"><i class="fa-solid fa-gear text-muted"></i> الإعدادات</button>
                             <button class="o-dropdown-item" @click="userMenuOpen=false; fetchData()"><i class="fa-solid fa-rotate text-muted"></i> تحديث البيانات</button>
@@ -143,7 +151,12 @@
                                     <div class="o-dropdown" x-data="{ open: false }" @click.outside="open = false">
                                         <button class="btn btn-link btn-icon" @click="open = !open" title="إجراءات"><i class="fa-solid fa-gear"></i></button>
                                         <div class="o-dropdown-menu" x-show="open" x-cloak>
+                                            <template x-for="mi in (ca.menuItems || [])" :key="mi.label">
+                                                <button class="o-dropdown-item" @click="open=false; mi.fn()"><i class="text-muted" :class="mi.icon.indexOf('fa-brands') === 0 ? mi.icon : 'fa-solid ' + mi.icon"></i> <span x-text="mi.label"></span></button>
+                                            </template>
+                                            <div class="o-dropdown-divider" x-show="(ca.menuItems || []).length"></div>
                                             <button class="o-dropdown-item" @click="open=false; exportCsv()"><i class="fa-solid fa-file-export text-muted"></i> تصدير الكل (CSV)</button>
+                                            <button class="o-dropdown-item" x-show="cs.view === 'pivot'" @click="open=false; exportPivotCsv()"><i class="fa-solid fa-table text-muted"></i> تصدير الجدول المحوري</button>
                                             <button class="o-dropdown-item" @click="open=false; printPage()"><i class="fa-solid fa-print text-muted"></i> طباعة</button>
                                             <button class="o-dropdown-item" @click="open=false; fetchData()"><i class="fa-solid fa-rotate text-muted"></i> تحديث</button>
                                         </div>
@@ -188,15 +201,17 @@
                                 </div>
 
                                 <div class="o-cp-nav">
-                                    <div class="o-pager" x-show="!processed.groups && processed.total > 0">
+                                    <div class="o-pager" x-show="!processed.groups && processed.total > 0 && (cs.view === 'list' || cs.view === 'kanban')">
                                         <span class="o-num" x-text="(processed.offset + 1) + '-' + Math.min(processed.offset + processed.limit, processed.total) + ' / ' + processed.total"></span>
                                         <button class="btn btn-light btn-icon btn-sm" @click="pagePrev()" :disabled="cs.page === 0"><i class="fa-solid fa-chevron-right"></i></button>
                                         <button class="btn btn-light btn-icon btn-sm" @click="pageNext()" :disabled="processed.offset + processed.limit >= processed.total"><i class="fa-solid fa-chevron-left"></i></button>
                                     </div>
-                                    <span class="o-pager" x-show="processed.groups" x-text="processed.total + ' سجل'"></span>
+                                    <span class="o-pager" x-show="processed.groups || cs.view === 'graph' || cs.view === 'pivot'" x-text="processed.total + ' سجل'"></span>
                                     <div class="o-switcher" x-show="(ca.views || []).length > 1">
                                         <button x-show="(ca.views || []).includes('kanban')" :class="cs.view === 'kanban' ? 'active' : ''" @click="setView('kanban')" title="كانبان"><i class="fa-solid fa-table-cells-large"></i></button>
                                         <button x-show="(ca.views || []).includes('list')" :class="cs.view === 'list' ? 'active' : ''" @click="setView('list')" title="قائمة"><i class="fa-solid fa-list-ul"></i></button>
+                                        <button x-show="(ca.views || []).includes('graph')" :class="cs.view === 'graph' ? 'active' : ''" @click="setView('graph')" title="رسم بياني"><i class="fa-solid fa-chart-column"></i></button>
+                                        <button x-show="(ca.views || []).includes('pivot')" :class="cs.view === 'pivot' ? 'active' : ''" @click="setView('pivot')" title="جدول محوري"><i class="fa-solid fa-table"></i></button>
                                     </div>
                                 </div>
                             </div>
@@ -326,6 +341,94 @@
                                     </div>
                                 </template>
 
+                                <!-- GRAPH VIEW -->
+                                <template x-if="processed.total > 0 && cs.view === 'graph' && graphData">
+                                    <div class="o-graph-view">
+                                        <div class="o-graph-toolbar">
+                                            <div class="o-switcher">
+                                                <button :class="cs.graph.type === 'bar' ? 'active' : ''" @click="cs.graph.type = 'bar'" title="أعمدة"><i class="fa-solid fa-chart-column"></i></button>
+                                                <button :class="cs.graph.type === 'line' ? 'active' : ''" @click="cs.graph.type = 'line'" title="خطي"><i class="fa-solid fa-chart-line"></i></button>
+                                                <button :class="cs.graph.type === 'pie' ? 'active' : ''" @click="cs.graph.type = 'pie'" title="دائري"><i class="fa-solid fa-chart-pie"></i></button>
+                                            </div>
+                                            <label class="o-graph-pick"><span class="text-muted">المقياس</span>
+                                                <select class="o-select" x-model="cs.graph.measure"><template x-for="m in measures(ca)" :key="m.key"><option :value="m.key" x-text="m.label" :selected="m.key === cs.graph.measure"></option></template></select>
+                                            </label>
+                                            <label class="o-graph-pick"><span class="text-muted">حسب</span>
+                                                <select class="o-select" x-model="cs.graph.groupBy"><option value="">تلقائي</option><template x-for="g in (ca.groupBys || [])" :key="g.id"><option :value="g.id" x-text="g.label" :selected="g.id === cs.graph.groupBy"></option></template></select>
+                                            </label>
+                                            <span class="ms-auto fw-bold o-num" x-text="'الإجمالي: ' + fmtMeasure(ca, graphData.measure, graphData.total)"></span>
+                                        </div>
+                                        <template x-if="cs.graph.type === 'bar'">
+                                            <div class="o-graph-bars">
+                                                <template x-for="it in graphData.items" :key="it.label + '|' + graphData.measure + '|' + it.value">
+                                                    <button class="o-graph-bar-row" @click="drillGroup(it.label, graphData.gbId)" :title="it.label">
+                                                        <span class="o-graph-label text-truncate" x-text="it.label"></span>
+                                                        <span class="o-graph-track"><span class="o-graph-fill" :class="it.value < 0 ? 'neg' : ''" :style="'width:' + Math.max(1, it.pct) + '%'"></span></span>
+                                                        <span class="o-graph-value o-num" x-text="fmtMeasure(ca, graphData.measure, it.value)"></span>
+                                                    </button>
+                                                </template>
+                                            </div>
+                                        </template>
+                                        <template x-if="cs.graph.type === 'line'">
+                                            <div class="o-graph-canvas" x-html="graphSvg()"></div>
+                                        </template>
+                                        <template x-if="cs.graph.type === 'pie'">
+                                            <div class="o-graph-piewrap">
+                                                <div class="o-graph-canvas pie" x-html="graphSvg()"></div>
+                                                <div class="o-graph-legend">
+                                                    <template x-for="it in graphData.items.filter(i => i.value > 0)" :key="it.label + '|' + graphData.measure + '|' + it.value">
+                                                        <button class="o-graph-legend-item" @click="drillGroup(it.label, graphData.gbId)"><span class="o-dot" :style="'background:' + it.color"></span><span class="flex-1 text-truncate" x-text="it.label"></span><b class="o-num" x-text="it.share.toFixed(1) + '%'"></b></button>
+                                                    </template>
+                                                </div>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </template>
+
+                                <!-- PIVOT VIEW -->
+                                <template x-if="processed.total > 0 && cs.view === 'pivot' && pivotData">
+                                    <div class="o-pivot-view">
+                                        <div class="o-graph-toolbar">
+                                            <label class="o-graph-pick"><span class="text-muted">الصفوف</span>
+                                                <select class="o-select" x-model="cs.pivot.row"><option value="">تلقائي</option><template x-for="g in (ca.groupBys || [])" :key="g.id"><option :value="g.id" x-text="g.label" :selected="g.id === cs.pivot.row"></option></template></select>
+                                            </label>
+                                            <label class="o-graph-pick"><span class="text-muted">الأعمدة</span>
+                                                <select class="o-select" x-model="cs.pivot.col"><option value="">بدون</option><template x-for="g in (ca.groupBys || [])" :key="g.id"><option :value="g.id" x-text="g.label" :selected="g.id === cs.pivot.col"></option></template></select>
+                                            </label>
+                                            <label class="o-graph-pick"><span class="text-muted">المقياس</span>
+                                                <select class="o-select" x-model="cs.pivot.measure"><template x-for="m in measures(ca)" :key="m.key"><option :value="m.key" x-text="m.label" :selected="m.key === cs.pivot.measure"></option></template></select>
+                                            </label>
+                                        </div>
+                                        <div class="o-table-wrap o-pivot-wrap">
+                                            <table class="o-pivot">
+                                                <thead>
+                                                    <tr>
+                                                        <th class="o-pivot-corner" x-text="(measures(ca).find(m => m.key === pivotData.measure) || {}).label"></th>
+                                                        <template x-for="c in pivotData.cols" :key="c"><th class="o-num-cell" x-text="c"></th></template>
+                                                        <th class="o-num-cell o-pivot-total">الإجمالي</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    <template x-for="r in pivotData.rows" :key="pivotData.measure + '|' + pivotData.colId + '|' + r.label + '|' + r.total">
+                                                        <tr>
+                                                            <th class="o-pivot-rowhead"><button class="btn-link" @click="drillGroup(r.label, pivotData.rowId)" x-text="r.label"></button></th>
+                                                            <template x-for="(v, i) in r.cells" :key="i + '|' + v"><td class="o-num-cell" :class="v ? '' : 'text-muted'" x-text="v ? fmtMeasure(ca, pivotData.measure, v) : '—'"></td></template>
+                                                            <td class="o-num-cell o-pivot-total" x-text="fmtMeasure(ca, pivotData.measure, r.total)"></td>
+                                                        </tr>
+                                                    </template>
+                                                </tbody>
+                                                <tfoot>
+                                                    <tr>
+                                                        <th>الإجمالي</th>
+                                                        <template x-for="(v, i) in pivotData.colTotals" :key="i + '|' + v"><td class="o-num-cell" x-text="fmtMeasure(ca, pivotData.measure, v)"></td></template>
+                                                        <td class="o-num-cell o-pivot-total" x-text="fmtMeasure(ca, pivotData.measure, pivotData.total)"></td>
+                                                    </tr>
+                                                </tfoot>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </template>
+
                                 <!-- GROUPED KANBAN -->
                                 <template x-if="processed.total > 0 && cs.view === 'kanban' && processed.groups">
                                     <div class="o-kanban-grouped">
@@ -379,13 +482,13 @@
                                         <span class="o-breadcrumb-active" x-text="breadcrumbs.length ? breadcrumbs[breadcrumbs.length - 1].title : ''"></span>
                                     </div>
                                     <!-- form save / discard (Odoo 17 style) -->
-                                    <template x-if="current.kind === 'form' && ['product', 'maintenance', 'contract', 'purchase'].includes(current.form) && forms[current.form] && (!forms[current.form]._key || current.form === 'product')">
+                                    <template x-if="current.kind === 'form' && ['product', 'maintenance', 'contract', 'purchase', 'return', 'count', 'transfer'].includes(current.form) && forms[current.form] && (!forms[current.form]._key || current.form === 'product')">
                                         <div class="d-flex gap-1">
-                                            <button class="btn btn-primary btn-sm" x-show="!forms[current.form]._key || isDirty(current.form)" :disabled="loading"
-                                                @click="({ product: saveProduct, maintenance: saveNewMaintenance, contract: saveNewContract, purchase: savePurchase })[current.form].call($data)">
+                                            <button class="btn btn-primary btn-sm" x-show="current && forms[current.form] && (!forms[current.form]._key || isDirty(current.form))" :disabled="loading"
+                                                @click="({ product: saveProduct, maintenance: saveNewMaintenance, contract: saveNewContract, purchase: savePurchase, return: saveReturn, count: saveCount, transfer: saveTransfer })[current.form].call($data)">
                                                 <i class="fa-solid fa-cloud-arrow-up"></i> حفظ
                                             </button>
-                                            <button class="btn btn-secondary btn-sm" x-show="isDirty(current.form)" @click="forms[current.form]._key ? discardForm(current.form) : goBack()"><i class="fa-solid fa-rotate-left"></i> تجاهل</button>
+                                            <button class="btn btn-secondary btn-sm" x-show="current && isDirty(current.form)" @click="forms[current.form]._key ? discardForm(current.form) : goBack()"><i class="fa-solid fa-rotate-left"></i> تجاهل</button>
                                         </div>
                                     </template>
                                 </div>
@@ -399,7 +502,7 @@
                                         </div>
                                     </template>
                                     <!-- report period -->
-                                    <template x-if="current.kind === 'action' && (ca.template === 'report' || ca.template === 'reportProducts')">
+                                    <template x-if="current.kind === 'action' && (ca.template === 'report' || ca.template === 'reportProducts' || ca.template === 'sellers')">
                                         <div class="d-flex align-items-center gap-2 flex-wrap">
                                             <div class="o-switcher">
                                                 <template x-for="p in [['today','اليوم'],['week','الأسبوع'],['month','الشهر'],['year','العام'],['custom','مخصص']]" :key="p[0]">
@@ -415,7 +518,7 @@
                                             </template>
                                         </div>
                                     </template>
-                                    <template x-if="current.kind === 'form' && ['sale', 'purchase', 'contract', 'maintenance'].includes(current.form) && current.key">
+                                    <template x-if="current.kind === 'form' && ['sale', 'purchase', 'contract', 'maintenance', 'return', 'count', 'transfer'].includes(current.form) && current.key">
                                         <button class="btn btn-light btn-sm" @click="printPage()"><i class="fa-solid fa-print"></i> طباعة</button>
                                     </template>
                                 </div>
@@ -440,7 +543,7 @@
                                                 <button class="o-kpi" @click="doAction('sales.orders', { filters: [dashPeriod === 'today' ? '_d_today' : dashPeriod === 'week' ? '_d_week' : '_d_month'] })">
                                                     <span class="o-kpi-label"><i class="fa-solid fa-money-bill-trend-up text-success"></i> المبيعات</span>
                                                     <span class="o-kpi-value" x-text="U.money(dash.sales)"></span>
-                                                    <span class="o-kpi-hint" x-text="dash.invoices + ' فاتورة'"></span>
+                                                    <span class="o-kpi-hint" x-text="dash.invoices + ' فاتورة' + (dash.returns ? ' • مرتجعات ' + U.money(dash.returns) : '')"></span>
                                                 </button>
                                                 <div class="o-kpi" x-show="isAdmin">
                                                     <span class="o-kpi-label"><i class="fa-solid fa-coins text-warning"></i> صافي الربح</span>
@@ -611,7 +714,7 @@
                                                 <span class="o-kpi-value" x-text="U.money(metrics.netProfit)"></span>
                                                 <span class="o-kpi-hint" x-text="'يشمل أرباح المحافظ ' + U.money(metrics.walletProfit) + ' • هامش مجمل ' + metrics.margin.toFixed(1) + '%'"></span>
                                             </div>
-                                            <button class="o-kpi" @click="doAction('sales.orders')"><span class="o-kpi-label">المبيعات</span><span class="o-kpi-value" x-text="U.money(metrics.totalSales)"></span><span class="o-kpi-hint" x-text="metrics.invoices + ' فاتورة'"></span></button>
+                                            <button class="o-kpi" @click="doAction('sales.orders')"><span class="o-kpi-label">المبيعات</span><span class="o-kpi-value" x-text="U.money(metrics.totalSales)"></span><span class="o-kpi-hint" x-text="metrics.invoices + ' فاتورة' + (metrics.totalReturns ? ' • بعد خصم مرتجعات ' + U.money(metrics.totalReturns) : '')"></span></button>
                                             <div class="o-kpi"><span class="o-kpi-label">تكلفة البضاعة</span><span class="o-kpi-value" x-text="U.money(metrics.totalCost)"></span><span class="o-kpi-hint" x-text="'مجمل الربح ' + U.money(metrics.grossProfit)"></span></div>
                                             <button class="o-kpi" @click="doAction('accounting.expenses')"><span class="o-kpi-label">المصروفات</span><span class="o-kpi-value text-danger" x-text="U.money(metrics.totalExpenses)"></span></button>
                                         </div>
@@ -675,15 +778,107 @@
                                     </div>
                                 </template>
 
+                                <!-- ======================= SELLERS & COMMISSIONS ======================= -->
+                                <template x-if="current.kind === 'action' && ca.template === 'sellers'">
+                                    <div style="padding:16px" class="o-dashboard" x-init="loadCommForm()">
+                                        <div class="o-kpi-grid">
+                                            <div class="o-kpi"><span class="o-kpi-label">صافي المبيعات</span><span class="o-kpi-value" x-text="U.money(sellerReport.total.sales)"></span></div>
+                                            <div class="o-kpi"><span class="o-kpi-label">الربح</span><span class="o-kpi-value text-success" x-text="U.money(sellerReport.total.profit)"></span></div>
+                                            <div class="o-kpi"><span class="o-kpi-label">الفواتير</span><span class="o-kpi-value" x-text="sellerReport.total.invoices"></span></div>
+                                            <div class="o-kpi"><span class="o-kpi-label">إجمالي العمولات</span><span class="o-kpi-value text-action" x-text="U.money(sellerReport.total.commission)"></span></div>
+                                        </div>
+                                        <div class="o-card">
+                                            <div class="o-card-header"><b>أداء البائعين</b><span class="text-muted small" x-text="U.date(report.from) + ' — ' + U.date(report.to)"></span></div>
+                                            <div class="o-table-wrap">
+                                                <table class="o-list-table">
+                                                    <thead><tr><th>البائع</th><th class="o-num-cell">الفواتير</th><th class="o-num-cell d-mobile-none">متوسط الفاتورة</th><th class="o-num-cell">المبيعات</th><th class="o-num-cell d-mobile-none">المرتجعات</th><th class="o-num-cell">الربح</th><th class="o-num-cell d-mobile-none">النسبة</th><th class="o-num-cell">العمولة</th></tr></thead>
+                                                    <tbody>
+                                                        <template x-for="r in sellerReport.rows" :key="r.user">
+                                                            <tr>
+                                                                <td><div class="d-flex align-items-center gap-2"><span class="o-avatar" :style="'background:' + U.colorFor(r.user)" x-text="U.initials(r.user)"></span><div class="flex-1"><b x-text="r.user"></b><div class="o-progress mt-1"><span :style="'width:' + r.percent + '%'"></span></div></div></div></td>
+                                                                <td class="o-num-cell" x-text="r.invoices"></td>
+                                                                <td class="o-num-cell d-mobile-none" x-text="U.money(r.avg)"></td>
+                                                                <td class="o-num-cell fw-semibold" x-text="U.money(r.sales)"></td>
+                                                                <td class="o-num-cell d-mobile-none text-warning" x-text="r.returns ? U.money(r.returns) : '—'"></td>
+                                                                <td class="o-num-cell text-success" x-text="U.money(r.profit)"></td>
+                                                                <td class="o-num-cell d-mobile-none" x-text="r.rate + '%'"></td>
+                                                                <td class="o-num-cell fw-bold text-action" x-text="U.money(r.commission)"></td>
+                                                            </tr>
+                                                        </template>
+                                                        <tr x-show="!sellerReport.rows.length"><td colspan="8" class="text-center text-muted">لا توجد مبيعات في الفترة</td></tr>
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </div>
+                                        <div class="o-card" x-show="isAdmin">
+                                            <div class="o-card-header"><b><i class="fa-solid fa-percent text-brand"></i> إعدادات العمولات</b></div>
+                                            <div class="o-card-body">
+                                                <div class="o-inner-group cols-2">
+                                                    <div class="o-field-row"><label class="o-field-label">تُحسب على</label><div class="o-field-value"><select class="o-select" x-model="commForm.base"><option value="profit">الربح</option><option value="sales">المبيعات</option></select></div></div>
+                                                    <div class="o-field-row"><label class="o-field-label">النسبة الافتراضية %</label><div class="o-field-value"><input type="number" min="0" max="100" step="0.5" class="o-input" x-model.number="commForm.rate"></div></div>
+                                                </div>
+                                                <div class="o-separator">نسبة خاصة لكل بائع (اتركها فارغة لاستخدام الافتراضي)</div>
+                                                <div class="o-inner-group cols-2">
+                                                    <template x-for="u in U.uniq(usersList.map(x => x.name).concat(sellerReport.rows.map(r => r.user)))" :key="u">
+                                                        <div class="o-field-row"><label class="o-field-label" x-text="u"></label><div class="o-field-value"><input type="number" min="0" max="100" step="0.5" class="o-input" :value="commForm.rates[u] ?? ''" @input="commForm.rates[u] = $event.target.value === '' ? '' : Number($event.target.value)"></div></div>
+                                                    </template>
+                                                </div>
+                                                <button class="btn btn-primary mt-2" @click="saveCommForm()"><i class="fa-solid fa-floppy-disk"></i> حفظ</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </template>
+
                                 <!-- ======================= SETTINGS ======================= -->
                                 <template x-if="current.kind === 'action' && ca.template === 'settings'">
                                     <div class="o-form-sheet-bg">
                                         <div class="o-form-sheet" style="max-width:900px">
                                             <div class="o-separator mt-0"><i class="fa-solid fa-building text-brand"></i> الفرع</div>
-                                            <div class="o-field-row"><label class="o-field-label">الفرع الحالي</label>
-                                                <div class="o-field-value"><select class="o-select" x-model="currentStore"><option value="الرئيسي">الفرع الرئيسي</option><option value="فرع 2">فرع 2</option></select></div>
+                                            <div class="o-field-row"><label class="o-field-label">فرع العمل على هذا الجهاز</label>
+                                                <div class="o-field-value"><select class="o-select" x-model="currentStore"><template x-for="b in branches" :key="b"><option :value="b" x-text="b" :selected="b === currentStore"></option></template></select></div>
                                             </div>
-                                            <p class="small text-muted">يُرسل اسم الفرع مع كل عملية لتسجيلها في سجل التدقيق.</p>
+                                            <p class="small text-muted">يُرسل اسم الفرع مع كل عملية (بيع، مصروف، مرتجع...) لتسجيلها باسم الفرع.</p>
+                                            <div class="o-field-row"><span class="o-field-label">الفروع</span>
+                                                <div class="o-field-value">
+                                                    <div class="d-flex flex-wrap gap-1 mb-2"><template x-for="b in branches" :key="b"><span class="o-tag"><span x-text="b"></span><button x-show="b !== MAIN_STORE" @click="removeBranch(b)"><i class="fa-solid fa-xmark"></i></button></span></template></div>
+                                                    <form class="d-flex gap-1" @submit.prevent="addBranch()"><input class="o-input" x-model="branchForm.name" placeholder="اسم فرع جديد"><button class="btn btn-light btn-sm">إضافة</button></form>
+                                                </div>
+                                            </div>
+
+                                            <div class="o-separator"><i class="fa-solid fa-plug text-brand"></i> ملحق الخادم</div>
+                                            <div class="o-field-row"><span class="o-field-label">الحالة</span>
+                                                <div class="o-field-value"><span class="badge" :class="hasExt ? 'badge-success' : 'badge-warning'" x-text="hasExt ? 'مثبت (إصدار ' + data._ext.version + ')' : 'غير مثبت'"></span></div>
+                                            </div>
+                                            <p class="small text-muted" x-show="!hasExt">ميزات المرتجعات والجرد والسيريال والورديات والمستخدمين وسجل التدقيق والنسخ الاحتياطي تحتاج إضافة ملف <b>backend/Extensions.gs</b> إلى مشروع Google Apps Script (راجع backend/README.md).</p>
+
+                                            <div class="o-separator"><i class="fa-brands fa-whatsapp text-brand"></i> الرسائل والائتمان</div>
+                                            <div x-init="loadTplForm()">
+                                                <div class="o-field-row"><label class="o-field-label">اسم المحل</label><div class="o-field-value"><input class="o-input" x-model="tplForm.shop"></div></div>
+                                                <div class="o-field-row"><label class="o-field-label">حد الائتمان الافتراضي</label><div class="o-field-value"><input type="number" min="0" class="o-input" x-model="tplForm.creditDefault" placeholder="0 = بدون حد"></div></div>
+                                                <div class="o-field-row"><label class="o-field-label">تذكير الأقساط</label><div class="o-field-value"><textarea class="o-textarea" rows="2" x-model="tplForm.reminder"></textarea></div></div>
+                                                <div class="o-field-row"><label class="o-field-label">جهاز جاهز (صيانة)</label><div class="o-field-value"><textarea class="o-textarea" rows="2" x-model="tplForm.ready"></textarea></div></div>
+                                                <div class="o-field-row"><label class="o-field-label">رصيد العميل</label><div class="o-field-value"><textarea class="o-textarea" rows="2" x-model="tplForm.statement"></textarea></div></div>
+                                                <p class="small text-muted">المتغيرات: {name} {amount} {date} {count} {device} {cost} {balance} {shop}</p>
+                                                <button class="btn btn-primary btn-sm" @click="saveTemplates()"><i class="fa-solid fa-floppy-disk"></i> حفظ</button>
+                                            </div>
+
+                                            <div class="o-separator"><i class="fa-solid fa-shield-halved text-brand"></i> النسخ الاحتياطي</div>
+                                            <div class="d-flex gap-2 flex-wrap">
+                                                <button class="btn btn-light btn-sm" @click="backupNow()" :disabled="loading"><i class="fa-solid fa-cloud-arrow-up"></i> نسخة احتياطية الآن</button>
+                                                <button class="btn btn-light btn-sm" @click="loadBackups()" :disabled="loading"><i class="fa-solid fa-list"></i> عرض النسخ</button>
+                                            </div>
+                                            <template x-if="backups">
+                                                <div class="mt-2">
+                                                    <p class="small" :class="backups.scheduled ? 'text-success' : 'text-warning'" x-text="backups.scheduled ? 'النسخ اليومي التلقائي مفعّل' : 'النسخ اليومي غير مفعّل — شغّل الدالة installDailyBackup مرة واحدة من محرر Apps Script'"></p>
+                                                    <table class="o-x2many"><tbody>
+                                                        <template x-for="b in backups.backups" :key="b.url"><tr><td><a :href="b.url" target="_blank" x-text="b.name"></a></td><td class="text-muted small" x-text="U.datetime(b.date)"></td></tr></template>
+                                                        <tr x-show="!backups.backups.length"><td class="text-muted">لا توجد نسخ بعد</td></tr>
+                                                    </tbody></table>
+                                                </div>
+                                            </template>
+
+                                            <div class="o-separator"><i class="fa-solid fa-palette text-brand"></i> المظهر</div>
+                                            <div class="o-field-row"><span class="o-field-label">الوضع الداكن</span><div class="o-field-value"><label class="o-toggle"><input type="checkbox" :checked="theme === 'dark'" @change="toggleTheme()"><span></span></label></div></div>
 
                                             <div class="o-separator"><i class="fa-solid fa-cloud text-brand"></i> المزامنة والبيانات</div>
                                             <div class="o-field-row"><label class="o-field-label">حالة الاتصال</label><div class="o-field-value"><span class="badge" :class="isOnline ? 'badge-success' : 'badge-danger'" x-text="isOnline ? 'متصل' : 'غير متصل'"></span></div></div>
@@ -722,6 +917,8 @@
                                             <div class="o-statusbar-buttons">
                                                 <button class="btn btn-primary btn-sm" x-show="forms.product._editing" @click="openPos(); $nextTick(() => addToCart(cr || forms.product))"><i class="fa-solid fa-cart-plus"></i> بيع</button>
                                                 <button class="btn btn-secondary btn-sm" x-show="forms.product._editing" @click="newPurchase(); $nextTick(() => cr && addPurItem(cr))"><i class="fa-solid fa-truck"></i> شراء</button>
+                                                <button class="btn btn-secondary btn-sm" x-show="forms.product.Code" @click="openLabels([cr || forms.product])"><i class="fa-solid fa-barcode"></i> ملصق</button>
+                                                <button class="btn btn-secondary btn-sm" x-show="forms.product._editing && forms.product.Track_Serial" @click="openAddSerials(forms.product.Code)"><i class="fa-solid fa-mobile-screen"></i> إضافة IMEI</button>
                                             </div>
                                             <div class="o-statusbar-status">
                                                 <span class="o-arrow-button" :class="U.num(forms.product.Stock) > 0 && !isShort(forms.product) ? 'current' : ''">متوفر</span>
@@ -763,11 +960,41 @@
                                                             </div>
                                                         </div>
                                                     </div>
-                                                    <div class="o-notebook">
-                                                        <div class="o-notebook-headers"><button class="active">المخزون</button></div>
-                                                        <div class="o-notebook-content o-inner-group cols-2">
+                                                    <div class="o-notebook" x-data="{ tab: 'stock' }">
+                                                        <div class="o-notebook-headers">
+                                                            <button :class="tab === 'stock' ? 'active' : ''" @click="tab = 'stock'">المخزون</button>
+                                                            <button :class="tab === 'serial' ? 'active' : ''" @click="tab = 'serial'">الضمان والسيريال</button>
+                                                            <button x-show="hasBranchStock && forms.product._editing" :class="tab === 'branches' ? 'active' : ''" @click="tab = 'branches'">الفروع</button>
+                                                        </div>
+                                                        <div class="o-notebook-content o-inner-group cols-2" x-show="tab === 'stock'">
                                                             <div class="o-field-row"><label class="o-field-label">الكمية الحالية</label><div class="o-field-value"><input type="number" min="0" class="o-input" x-model.number="forms.product.Stock"></div></div>
                                                             <div class="o-field-row"><label class="o-field-label">حد إعادة الطلب</label><div class="o-field-value"><input type="number" min="0" class="o-input" x-model.number="forms.product.Min_Stock"></div></div>
+                                                        </div>
+                                                        <div class="o-notebook-content" x-show="tab === 'serial'">
+                                                            <div class="o-inner-group cols-2">
+                                                                <div class="o-field-row"><label class="o-field-label">تتبع IMEI / سيريال</label><div class="o-field-value"><label class="o-toggle"><input type="checkbox" x-model="forms.product.Track_Serial"><span></span></label></div></div>
+                                                                <div class="o-field-row"><label class="o-field-label">مدة الضمان (شهر)</label><div class="o-field-value"><input type="number" min="0" max="60" class="o-input" x-model.number="forms.product.Warranty_Months"></div></div>
+                                                            </div>
+                                                            <p class="small text-muted" x-show="!hasExt">تفعيل التتبع والضمان يحتاج ملحق الخادم.</p>
+                                                            <template x-if="forms.product._editing && serialsFor(forms.product.Code).length">
+                                                                <div class="o-table-wrap mt-2">
+                                                                    <table class="o-x2many">
+                                                                        <thead><tr><th>IMEI / السيريال</th><th>الحالة</th><th>العميل</th><th>نهاية الضمان</th></tr></thead>
+                                                                        <tbody>
+                                                                            <template x-for="sr in serialsFor(forms.product.Code)" :key="sr.Serial">
+                                                                                <tr><td class="ltr fw-semibold" x-text="sr.Serial"></td><td><span class="badge" :class="warrantyState(sr).cls" x-text="warrantyState(sr).text"></span></td><td x-text="sr.Customer || '—'"></td><td x-text="U.date(sr.Warranty_End) || '—'"></td></tr>
+                                                                            </template>
+                                                                        </tbody>
+                                                                    </table>
+                                                                </div>
+                                                            </template>
+                                                        </div>
+                                                        <div class="o-notebook-content" x-show="tab === 'branches'">
+                                                            <table class="o-x2many">
+                                                                <thead><tr><th>الفرع</th><th class="o-num-cell">الكمية</th></tr></thead>
+                                                                <tbody><template x-for="b in branches" :key="b"><tr><td x-text="b"></td><td class="o-num-cell fw-semibold" x-text="U.int(branchQty(forms.product.Code, b))"></td></tr></template></tbody>
+                                                            </table>
+                                                            <button class="btn btn-light btn-sm mt-2" @click="newTransfer(); $nextTick(() => cr && addTrItem(cr))"><i class="fa-solid fa-right-left"></i> تحويل بين الفروع</button>
                                                         </div>
                                                     </div>
                                                 </div>
@@ -797,6 +1024,8 @@
                                             <div class="o-statusbar-buttons">
                                                 <a class="btn btn-success btn-sm" x-show="customerPhone(cr.Customer)" :href="'https://wa.me/' + U.phoneForWa(customerPhone(cr.Customer)) + '?text=' + encodeURIComponent('فاتورة رقم ' + saleRef(cr) + ' بإجمالي ' + U.money(cr.Total) + ' - شكراً لتعاملكم معنا')" target="_blank"><i class="fa-brands fa-whatsapp"></i> إرسال</a>
                                                 <button class="btn btn-secondary btn-sm" @click="printPage()"><i class="fa-solid fa-print"></i> طباعة</button>
+                                                <button class="btn btn-secondary btn-sm" @click="openReturn(cr)"><i class="fa-solid fa-rotate-left"></i> مرتجع</button>
+                                                <button class="btn btn-secondary btn-sm" @click="openReturn(cr, true)"><i class="fa-solid fa-right-left"></i> استبدال</button>
                                             </div>
                                             <div class="o-statusbar-status">
                                                 <span class="o-arrow-button" :class="saleDue(cr) > 0 ? 'current' : ''">غير مسددة</span>
@@ -807,6 +1036,7 @@
                                             <div class="o-form-sheet">
                                                 <span class="o-ribbon" x-show="saleDue(cr) <= 0">مدفوعة</span>
                                                 <span class="o-ribbon danger" x-show="saleDue(cr) > 0">آجل</span>
+                                                <span class="o-ribbon warning" x-show="saleReturnTotal(cr) > 0" style="top:44px">مرتجع</span>
                                                 <div class="o-form-title"><label>فاتورة مبيعات</label><h1 x-text="saleRef(cr)"></h1></div>
                                                 <div class="o-inner-group cols-2">
                                                     <div>
@@ -828,7 +1058,9 @@
                                                             <tbody>
                                                                 <template x-for="(it, i) in saleItems(cr)" :key="i">
                                                                     <tr>
-                                                                        <td><a href="#" x-show="isAdmin && invByCode(it.code)" @click.prevent="openProduct(invByCode(it.code))" x-text="it.name || (invByCode(it.code) || {}).Product_Name || it.code"></a><span x-show="!(isAdmin && invByCode(it.code))" x-text="it.name || it.code"></span></td>
+                                                                        <td><a href="#" x-show="isAdmin && invByCode(it.code)" @click.prevent="openProduct(invByCode(it.code))" x-text="it.name || (invByCode(it.code) || {}).Product_Name || it.code"></a><span x-show="!(isAdmin && invByCode(it.code))" x-text="it.name || it.code"></span>
+                                                                            <div class="small text-muted ltr" x-show="it.serial" x-text="'IMEI ' + it.serial"></div>
+                                                                            <span class="badge badge-warning" x-show="returnedQty(cr, it.code) > 0" x-text="'مرتجع ' + returnedQty(cr, it.code)"></span></td>
                                                                         <td class="o-num-cell" x-text="U.int(it.qty)"></td>
                                                                         <td class="o-num-cell" x-text="U.money(it.price)"></td>
                                                                         <td class="o-num-cell text-muted" x-show="isAdmin" x-text="U.money((invByCode(it.code) || {}).Cost_Price)"></td>
@@ -843,8 +1075,17 @@
                                                                 <tr><td>المدفوع</td><td x-text="U.money(salePaid(cr))"></td></tr>
                                                                 <tr x-show="saleDue(cr) > 0"><td class="text-danger">المتبقي</td><td class="text-danger" x-text="U.money(saleDue(cr))"></td></tr>
                                                                 <tr class="grand"><td>الإجمالي</td><td x-text="U.money(cr.Total)"></td></tr>
+                                                                <tr x-show="saleReturnTotal(cr) > 0"><td class="text-warning">المرتجعات</td><td class="text-warning" x-text="'- ' + U.money(saleReturnTotal(cr))"></td></tr>
                                                             </table>
                                                         </div>
+                                                        <template x-if="returnsFor(cr).length">
+                                                            <div class="mt-3">
+                                                                <div class="o-separator">المرتجعات على هذه الفاتورة</div>
+                                                                <table class="o-x2many">
+                                                                    <tbody><template x-for="rt in returnsFor(cr)" :key="rt.ID"><tr class="cursor-pointer" @click="openReturnRec(rt)"><td class="fw-semibold" x-text="rt.ID"></td><td x-text="U.datetime(rt.Date)"></td><td x-text="REFUND_LABELS[rt.Refund_Method] || rt.Refund_Method"></td><td class="o-num-cell" x-text="U.money(rt.Total)"></td></tr></template></tbody>
+                                                                </table>
+                                                            </div>
+                                                        </template>
                                                     </div>
                                                 </div>
                                             </div>
@@ -857,15 +1098,23 @@
                                     <div class="o-form-view" x-data="{ get r() { return current.key ? cr : null; } }">
                                         <div class="o-form-statusbar">
                                             <div class="o-statusbar-buttons">
+                                                <template x-if="r && maintStageIndex(r) < 4">
+                                                    <button class="btn btn-primary btn-sm" @click="openMaintStatus(r, MAINT_STAGES[maintStageIndex(r) + 1])"><i class="fa-solid fa-forward-step"></i> <span x-text="MAINT_STAGES[maintStageIndex(r) + 1]"></span></button>
+                                                </template>
+                                                <template x-if="r">
+                                                    <button class="btn btn-secondary btn-sm" @click="openMaintStatus(r)"><i class="fa-solid fa-pen"></i> تحديث</button>
+                                                </template>
                                                 <template x-if="r && r.Phone_Number">
                                                     <div class="d-flex gap-1">
                                                         <a class="btn btn-secondary btn-sm" :href="'tel:' + r.Phone_Number"><i class="fa-solid fa-phone"></i> اتصال</a>
-                                                        <a class="btn btn-success btn-sm" target="_blank" :href="'https://wa.me/' + U.phoneForWa(r.Phone_Number) + '?text=' + encodeURIComponent('مرحباً ' + (r.Client_Name || '') + '، بخصوص جهازكم ' + (r.Phone_Type || '') + ' لدينا في الصيانة.')"><i class="fa-brands fa-whatsapp"></i> واتساب</a>
+                                                        <a class="btn btn-success btn-sm" target="_blank" :href="maintStageIndex(r) === 3 ? waLink(r.Phone_Number, fillTpl('ready', { name: r.Client_Name || '', device: r.Phone_Type || '', cost: U.money(r.Final_Cost || r.Expected_Cost) })) : waLink(r.Phone_Number, 'مرحباً ' + (r.Client_Name || '') + '، بخصوص جهازكم ' + (r.Phone_Type || '') + ' لدينا في الصيانة.')"><i class="fa-brands fa-whatsapp"></i> واتساب</a>
                                                     </div>
                                                 </template>
                                             </div>
                                             <div class="o-statusbar-status" x-show="r">
-                                                <span class="o-arrow-button current" x-text="r ? maintStatus(r) : ''"></span>
+                                                <template x-for="(st, si) in MAINT_STAGES" :key="st">
+                                                    <button class="o-arrow-button" :class="[r && maintStageIndex(r) === si ? 'current' : '', si !== 0 && si !== 4 ? 'd-mobile-none' : '']" @click="r && openMaintStatus(r, st)" x-text="st"></button>
+                                                </template>
                                             </div>
                                         </div>
                                         <div class="o-form-sheet-bg">
@@ -888,9 +1137,11 @@
                                                         <div class="d-flex gap-2 mt-3 d-md-none"><button class="btn btn-primary btn-lg flex-1" :disabled="loading" @click="saveNewMaintenance()"><i class="fa-solid fa-check"></i> استلام</button></div>
                                                     </div>
                                                 </template>
-                                                <!-- existing (read only: backend has no update action) -->
+                                                <!-- existing record (status updated through the extension) -->
                                                 <template x-if="r">
                                                     <div>
+                                                        <span class="o-ribbon" x-show="maintStageIndex(r) === 4">تم التسليم</span>
+                                                        <span class="o-ribbon info" x-show="maintStageIndex(r) === 3">جاهز</span>
                                                         <div class="o-form-title"><label x-text="'طلب صيانة ' + (r.ID || '')"></label><h1 x-text="r.Phone_Type || 'جهاز'"></h1></div>
                                                         <div class="o-inner-group cols-2">
                                                             <div>
@@ -900,11 +1151,30 @@
                                                             <div>
                                                                 <div class="o-field-row"><span class="o-field-label">تاريخ الاستلام</span><div class="o-field-value readonly" x-text="U.datetime(r.Date) || '—'"></div></div>
                                                                 <div class="o-field-row"><span class="o-field-label">التكلفة المتوقعة</span><div class="o-field-value readonly" x-text="U.money(r.Expected_Cost)"></div></div>
+                                                                <div class="o-field-row" x-show="r.Final_Cost"><span class="o-field-label">التكلفة النهائية</span><div class="o-field-value readonly fw-bold" x-text="U.money(r.Final_Cost)"></div></div>
+                                                                <div class="o-field-row" x-show="r.Technician"><span class="o-field-label">الفني</span><div class="o-field-value readonly" x-text="r.Technician"></div></div>
+                                                                <div class="o-field-row" x-show="r.Delivered_Date"><span class="o-field-label">تاريخ التسليم</span><div class="o-field-value readonly" x-text="U.datetime(r.Delivered_Date)"></div></div>
                                                                 <div class="o-field-row" x-show="r.User || r.auditUser"><span class="o-field-label">استلمه</span><div class="o-field-value readonly" x-text="r.User || r.auditUser"></div></div>
                                                             </div>
                                                         </div>
                                                         <div class="o-separator">وصف العطل</div>
                                                         <p style="white-space:pre-wrap" x-text="r.Issue"></p>
+                                                        <div class="o-separator">سجل المتابعة</div>
+                                                        <div class="o-timeline">
+                                                            <template x-for="(l, li) in maintLog(r)" :key="li">
+                                                                <div class="o-message">
+                                                                    <span class="o-avatar" :style="'background:' + U.colorFor(l.User)" x-text="U.initials(l.User)"></span>
+                                                                    <div class="flex-1">
+                                                                        <div class="d-flex justify-content-between gap-2"><span class="o-message-author" x-text="l.User || '—'"></span><span class="o-message-date" x-text="U.relative(l.Time)"></span></div>
+                                                                        <div class="o-message-body"><span class="badge badge-brand" x-show="l.Status" x-text="l.Status"></span> <span x-text="l.Note"></span></div>
+                                                                    </div>
+                                                                </div>
+                                                            </template>
+                                                            <div class="o-message">
+                                                                <span class="o-avatar" style="background:#3E87C4"><i class="fa-solid fa-inbox"></i></span>
+                                                                <div class="flex-1"><div class="d-flex justify-content-between gap-2"><span class="o-message-author" x-text="r.User || r.auditUser || 'النظام'"></span><span class="o-message-date" x-text="U.relative(r.Date)"></span></div><div class="o-message-body">تم استلام الجهاز</div></div>
+                                                            </div>
+                                                        </div>
                                                     </div>
                                                 </template>
                                             </div>
@@ -922,7 +1192,7 @@
                                                     <div class="o-statusbar-buttons">
                                                         <button class="btn btn-primary btn-sm" x-show="contractRemaining(cr) > 0" @click="openCollect(cr)"><i class="fa-solid fa-hand-holding-dollar"></i> تسجيل دفعة</button>
                                                         <button class="btn btn-secondary btn-sm" x-show="hasLateInstallment(cr)" @click="openPenalty(cr)"><i class="fa-solid fa-gavel"></i> غرامة تأخير</button>
-                                                        <a class="btn btn-success btn-sm" x-show="cr.Phone || customerPhone(cr.Customer)" target="_blank" :href="'https://wa.me/' + U.phoneForWa(cr.Phone || customerPhone(cr.Customer)) + '?text=' + encodeURIComponent('تذكير: لديكم قسط مستحق بقيمة ' + U.money((nextDue(cr) || {}).amount) + ' بتاريخ ' + ((nextDue(cr) || {}).dueDate || '') + '. المتبقي من العقد ' + U.money(contractRemaining(cr)))"><i class="fa-brands fa-whatsapp"></i> تذكير</a>
+                                                        <a class="btn btn-success btn-sm" x-show="cr.Phone || customerPhone(cr.Customer)" target="_blank" :href="waLink(cr.Phone || customerPhone(cr.Customer), fillTpl('reminder', { name: cr.Customer, amount: U.money((nextDue(cr) || {}).amount), date: U.date((nextDue(cr) || {}).dueDate), count: 1 }))"><i class="fa-brands fa-whatsapp"></i> تذكير</a>
                                                     </div>
                                                     <div class="o-statusbar-status">
                                                         <span class="o-arrow-button" :class="contractState(cr).key === 'running' ? 'current' : ''">جاري</span>
@@ -1013,7 +1283,8 @@
                                         <div class="o-form-statusbar">
                                             <div class="o-statusbar-buttons">
                                                 <a class="btn btn-secondary btn-sm" x-show="c.phone" :href="'tel:' + c.phone"><i class="fa-solid fa-phone"></i> اتصال</a>
-                                                <a class="btn btn-success btn-sm" x-show="c.phone" target="_blank" :href="'https://wa.me/' + U.phoneForWa(c.phone) + (c.debt > 0 ? '?text=' + encodeURIComponent('مرحباً ' + c.name + '، نود تذكيركم بأن المديونية المستحقة ' + U.money(c.debt)) : '')"><i class="fa-brands fa-whatsapp"></i> واتساب</a>
+                                                <a class="btn btn-success btn-sm" x-show="c.phone" target="_blank" :href="waLink(c.phone, fillTpl('statement', { name: c.name, balance: U.money(c.debt) }))"><i class="fa-brands fa-whatsapp"></i> واتساب</a>
+                                                <button class="btn btn-secondary btn-sm" @click="openStatement(c.name)"><i class="fa-solid fa-file-lines"></i> كشف حساب</button>
                                             </div>
                                             <div class="o-statusbar-status"><span class="o-arrow-button current" x-text="c.debt > 0 ? 'عليه مديونية' : 'خالص'"></span></div>
                                         </div>
@@ -1037,6 +1308,18 @@
                                                     <div>
                                                         <div class="o-field-row"><span class="o-field-label">إجمالي التعاملات</span><div class="o-field-value readonly fw-bold" x-text="U.money(c.total)"></div></div>
                                                         <div class="o-field-row"><span class="o-field-label">المدفوع</span><div class="o-field-value readonly text-success" x-text="U.money(c.paid)"></div></div>
+                                                        <div class="o-field-row" x-data="{ edit: false, v: '' }"><span class="o-field-label">حد الائتمان</span>
+                                                            <div class="o-field-value d-flex align-items-center gap-2 flex-wrap">
+                                                                <template x-if="!edit">
+                                                                    <span class="d-flex align-items-center gap-2"><span :class="creditLimit(c.name) > 0 && c.debt > creditLimit(c.name) ? 'text-danger fw-bold' : ''" x-text="creditLimit(c.name) > 0 ? U.money(creditLimit(c.name)) : 'بدون حد'"></span>
+                                                                        <button class="btn btn-link btn-sm" x-show="isAdmin" @click="edit = true; v = cfg('credit:' + c.name, '')"><i class="fa-solid fa-pen"></i></button></span>
+                                                                </template>
+                                                                <template x-if="edit">
+                                                                    <span class="d-flex align-items-center gap-1"><input type="number" min="0" class="o-input" style="max-width:120px" x-model="v" placeholder="الافتراضي">
+                                                                        <button class="btn btn-primary btn-sm" @click="saveCreditLimit(c.name, v); edit = false">حفظ</button><button class="btn btn-light btn-sm" @click="edit = false">إلغاء</button></span>
+                                                                </template>
+                                                            </div>
+                                                        </div>
                                                     </div>
                                                 </div>
                                                 <div class="o-notebook">
@@ -1257,6 +1540,205 @@
                                     </div>
                                 </template>
 
+                                <!-- ======================= FORM: RETURN ======================= -->
+                                <template x-if="current.kind === 'form' && current.form === 'return'">
+                                    <div class="o-form-view">
+                                        <!-- new return / exchange -->
+                                        <template x-if="!current.key && forms.return && forms.return.lines">
+                                            <div class="o-form-sheet-bg">
+                                                <div class="o-form-sheet">
+                                                    <div class="o-form-title"><label x-text="forms.return.exchange ? 'استبدال أصناف' : 'مرتجع مبيعات'"></label><h1 x-text="forms.return.invoiceId"></h1></div>
+                                                    <div class="o-inner-group cols-2">
+                                                        <div>
+                                                            <div class="o-field-row"><span class="o-field-label">العميل</span><div class="o-field-value readonly" x-text="forms.return.customer || 'عميل نقدي'"></div></div>
+                                                            <div class="o-field-row"><label class="o-field-label">السبب</label><div class="o-field-value"><input class="o-input" x-model="forms.return.reason" placeholder="عيب صناعة، تغيير رأي..."></div></div>
+                                                        </div>
+                                                        <div x-show="!forms.return.exchange">
+                                                            <div class="o-field-row"><label class="o-field-label">رد المبلغ</label>
+                                                                <div class="o-field-value"><select class="o-select" x-model="forms.return.refundMethod"><option value="Cash">نقدي من الدرج</option><option value="Wallet">محفظة إلكترونية</option><option value="Debt" x-show="forms.return.customer && forms.return.customer !== 'عميل نقدي'">خصم من مديونية العميل</option></select></div>
+                                                            </div>
+                                                            <div class="o-field-row" x-show="forms.return.refundMethod === 'Wallet'"><label class="o-field-label">المحفظة</label>
+                                                                <div class="o-field-value"><select class="o-select" x-model="forms.return.walletName"><option value="">-- اختر --</option><template x-for="w in dynamicWallets" :key="w.name"><option :value="w.name" x-text="w.name" :selected="w.name === forms.return.walletName"></option></template></select></div>
+                                                            </div>
+                                                        </div>
+                                                        <div x-show="forms.return.exchange"><p class="o-alert info">سيُرد المبلغ للدرج ثم تُفتح نقطة البيع لإضافة الأصناف البديلة، ويدفع العميل الفرق فقط.</p></div>
+                                                    </div>
+                                                    <div class="o-notebook">
+                                                        <div class="o-notebook-headers"><button class="active">الأصناف المرتجعة</button></div>
+                                                        <div class="o-notebook-content o-table-wrap">
+                                                            <table class="o-x2many">
+                                                                <thead><tr><th>المنتج</th><th class="o-num-cell">المباع</th><th class="o-num-cell">المتاح للإرجاع</th><th class="o-num-cell" style="width:110px">الكمية المرتجعة</th><th class="o-num-cell">القيمة</th></tr></thead>
+                                                                <tbody>
+                                                                    <template x-for="(l, i) in forms.return.lines" :key="i">
+                                                                        <tr :class="l.max <= 0 ? 'row-muted' : ''">
+                                                                            <td><span x-text="l.name"></span><div class="small text-muted ltr" x-show="l.serial" x-text="'IMEI ' + l.serial"></div></td>
+                                                                            <td class="o-num-cell" x-text="U.int(l.sold)"></td>
+                                                                            <td class="o-num-cell" x-text="U.int(l.max)"></td>
+                                                                            <td class="o-num-cell"><input type="number" min="0" :max="l.max" class="o-input text-center" x-model.number="l.qty" :disabled="l.max <= 0" :class="U.num(l.qty) > l.max ? 'o-required' : ''"></td>
+                                                                            <td class="o-num-cell fw-semibold" x-text="U.money(U.num(l.qty) * l.price)"></td>
+                                                                        </tr>
+                                                                    </template>
+                                                                </tbody>
+                                                            </table>
+                                                            <div class="d-flex gap-2 mt-2"><button class="btn btn-light btn-sm" @click="forms.return.lines.forEach(l => l.qty = l.max)">إرجاع الكل</button></div>
+                                                            <div class="o-totals"><table><tr class="grand"><td x-text="forms.return.exchange ? 'رصيد الاستبدال' : 'إجمالي المرتجع'"></td><td x-text="U.money(retTotal)"></td></tr></table></div>
+                                                        </div>
+                                                    </div>
+                                                    <button class="btn btn-primary btn-lg btn-block mt-3 d-md-none" :disabled="loading || !retTotal" @click="saveReturn()" x-text="forms.return.exchange ? 'تسجيل المرتجع ومتابعة الاستبدال' : 'تسجيل المرتجع'"></button>
+                                                </div>
+                                            </div>
+                                        </template>
+                                        <!-- existing return -->
+                                        <template x-if="current.key && cr">
+                                            <div class="o-form-sheet-bg">
+                                                <div class="o-form-sheet">
+                                                    <span class="o-ribbon warning">مرتجع</span>
+                                                    <div class="o-form-title"><label>مرتجع مبيعات</label><h1 x-text="cr.ID"></h1></div>
+                                                    <div class="o-inner-group cols-2">
+                                                        <div>
+                                                            <div class="o-field-row"><span class="o-field-label">الفاتورة</span><div class="o-field-value readonly"><a href="#" @click.prevent="(data.Sales || []).find(s => saleRef(s) == cr.Invoice_ID) && openSale((data.Sales || []).find(s => saleRef(s) == cr.Invoice_ID))" x-text="cr.Invoice_ID"></a></div></div>
+                                                            <div class="o-field-row"><span class="o-field-label">العميل</span><div class="o-field-value readonly" x-text="cr.Customer || 'عميل نقدي'"></div></div>
+                                                            <div class="o-field-row"><span class="o-field-label">السبب</span><div class="o-field-value readonly" x-text="cr.Reason || '—'"></div></div>
+                                                        </div>
+                                                        <div>
+                                                            <div class="o-field-row"><span class="o-field-label">التاريخ</span><div class="o-field-value readonly" x-text="U.datetime(cr.Date)"></div></div>
+                                                            <div class="o-field-row"><span class="o-field-label">رد المبلغ</span><div class="o-field-value readonly" x-text="(REFUND_LABELS[cr.Refund_Method] || cr.Refund_Method) + (cr.Wallet_Name ? ' - ' + cr.Wallet_Name : '')"></div></div>
+                                                            <div class="o-field-row"><span class="o-field-label">بواسطة</span><div class="o-field-value readonly" x-text="cr.User || '—'"></div></div>
+                                                        </div>
+                                                    </div>
+                                                    <table class="o-x2many mt-3">
+                                                        <thead><tr><th>المنتج</th><th class="o-num-cell">الكمية</th><th class="o-num-cell">السعر</th><th class="o-num-cell">الإجمالي</th></tr></thead>
+                                                        <tbody><template x-for="(it, i) in returnItems(cr)" :key="i"><tr><td><span x-text="it.name || it.code"></span><div class="small text-muted ltr" x-show="it.serial" x-text="'IMEI ' + it.serial"></div></td><td class="o-num-cell" x-text="U.int(it.qty)"></td><td class="o-num-cell" x-text="U.money(it.price)"></td><td class="o-num-cell" x-text="U.money(U.num(it.qty) * U.num(it.price))"></td></tr></template></tbody>
+                                                    </table>
+                                                    <div class="o-totals"><table><tr class="grand"><td>الإجمالي</td><td x-text="U.money(cr.Total)"></td></tr></table></div>
+                                                </div>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </template>
+
+                                <!-- ======================= FORM: STOCK COUNT ======================= -->
+                                <template x-if="current.kind === 'form' && current.form === 'count'">
+                                    <div class="o-form-view">
+                                        <template x-if="!current.key && forms.count && forms.count.lines">
+                                            <div>
+                                                <div class="o-form-statusbar">
+                                                    <div class="o-statusbar-buttons">
+                                                        <button class="btn btn-primary btn-sm" @click="countScanLoop()"><i class="fa-solid fa-barcode"></i> عدّ بالماسح</button>
+                                                        <select class="o-select o-select-sm" x-model="forms.count.category"><option value="">كل التصنيفات</option><template x-for="c in posCategories" :key="c"><option :value="c" x-text="c"></option></template></select>
+                                                        <button class="btn btn-secondary btn-sm" @click="loadCountCategory()"><i class="fa-solid fa-list-check"></i> تحميل المنتجات</button>
+                                                    </div>
+                                                    <div class="o-statusbar-status"><span class="o-arrow-button current">مسودة</span><span class="o-arrow-button">تمت التسوية</span></div>
+                                                </div>
+                                                <div class="o-form-sheet-bg">
+                                                    <div class="o-form-sheet">
+                                                        <div class="o-button-box">
+                                                            <div class="o-stat-button"><i class="fa-solid fa-boxes-stacked"></i><div><div class="o-stat-value" x-text="forms.count.lines.length"></div><div class="o-stat-text">منتج</div></div></div>
+                                                            <div class="o-stat-button"><i class="fa-solid fa-triangle-exclamation"></i><div><div class="o-stat-value" x-text="countTotals.lines"></div><div class="o-stat-text">بها فروق</div></div></div>
+                                                            <div class="o-stat-button" x-show="isAdmin"><i class="fa-solid fa-coins"></i><div><div class="o-stat-value" :class="countTotals.value < 0 ? 'text-danger' : 'text-success'" x-text="U.money(countTotals.value)"></div><div class="o-stat-text">قيمة الفرق</div></div></div>
+                                                        </div>
+                                                        <div class="o-form-title"><label>جرد المخزون</label><h1 x-text="U.date(new Date()) + ' — ' + currentStore"></h1></div>
+                                                        <div class="o-purchase-search mb-2">
+                                                            <input class="o-input" x-model="forms.count.search" placeholder="ابحث عن منتج أو امسح الباركود لإضافته..." @keydown.enter.prevent="countFiltered[0] && addCountItem(countFiltered[0], 1)">
+                                                            <div class="o-autocomplete" x-show="countFiltered.length">
+                                                                <template x-for="p in countFiltered" :key="p.Code"><button class="o-dropdown-item" @click="addCountItem(p)"><span x-text="p.Product_Name"></span><span class="ms-auto text-muted small" x-text="'الدفتري ' + p.Stock"></span></button></template>
+                                                            </div>
+                                                        </div>
+                                                        <div class="o-table-wrap">
+                                                            <table class="o-x2many">
+                                                                <thead><tr><th>المنتج</th><th class="o-num-cell">الدفتري</th><th class="o-num-cell" style="width:110px">الفعلي</th><th class="o-num-cell">الفرق</th><th></th></tr></thead>
+                                                                <tbody>
+                                                                    <template x-for="(l, i) in forms.count.lines" :key="l.code">
+                                                                        <tr :class="U.num(l.counted) - l.expected < 0 ? 'row-danger' : U.num(l.counted) - l.expected > 0 ? 'row-success' : ''">
+                                                                            <td><span x-text="l.name"></span><div class="small text-muted ltr" x-text="l.code"></div></td>
+                                                                            <td class="o-num-cell" x-text="U.int(l.expected)"></td>
+                                                                            <td class="o-num-cell"><input type="number" min="0" class="o-input text-center" x-model.number="l.counted"></td>
+                                                                            <td class="o-num-cell fw-bold" x-text="(U.num(l.counted) - l.expected > 0 ? '+' : '') + U.int(U.num(l.counted) - l.expected)"></td>
+                                                                            <td><button class="btn btn-link btn-sm text-danger" @click="forms.count.lines.splice(i, 1)"><i class="fa-solid fa-trash-can"></i></button></td>
+                                                                        </tr>
+                                                                    </template>
+                                                                    <tr x-show="!forms.count.lines.length"><td colspan="5" class="text-center text-muted">ابدأ بالمسح أو حمّل منتجات تصنيف</td></tr>
+                                                                </tbody>
+                                                            </table>
+                                                        </div>
+                                                        <div class="o-inner-group cols-2 mt-3">
+                                                            <div class="o-field-row"><label class="o-field-label">ملاحظات</label><div class="o-field-value"><input class="o-input" x-model="forms.count.note"></div></div>
+                                                            <label class="d-flex align-items-center gap-2"><input type="checkbox" class="o-check" x-model="forms.count.apply"> تسوية الكميات في المخزون عند الحفظ</label>
+                                                        </div>
+                                                        <button class="btn btn-primary btn-lg btn-block mt-3 d-md-none" :disabled="loading || !forms.count.lines.length" @click="saveCount()">حفظ الجرد</button>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </template>
+                                        <template x-if="current.key && cr">
+                                            <div class="o-form-sheet-bg">
+                                                <div class="o-form-sheet">
+                                                    <span class="o-ribbon" x-show="/true/i.test(String(cr.Applied))">تمت التسوية</span>
+                                                    <div class="o-form-title"><label>جرد المخزون</label><h1 x-text="cr.ID"></h1></div>
+                                                    <div class="o-inner-group cols-2">
+                                                        <div><div class="o-field-row"><span class="o-field-label">التاريخ</span><div class="o-field-value readonly" x-text="U.datetime(cr.Date)"></div></div><div class="o-field-row"><span class="o-field-label">بواسطة</span><div class="o-field-value readonly" x-text="cr.User"></div></div></div>
+                                                        <div><div class="o-field-row"><span class="o-field-label">فرق الكمية</span><div class="o-field-value readonly fw-bold" x-text="U.int(cr.Diff_Qty)"></div></div><div class="o-field-row" x-show="isAdmin"><span class="o-field-label">فرق القيمة</span><div class="o-field-value readonly fw-bold" x-text="U.money(cr.Diff_Value)"></div></div></div>
+                                                    </div>
+                                                    <p class="text-muted" x-show="cr.Note" x-text="cr.Note"></p>
+                                                    <table class="o-x2many mt-2">
+                                                        <thead><tr><th>المنتج</th><th class="o-num-cell">الدفتري</th><th class="o-num-cell">الفعلي</th><th class="o-num-cell">الفرق</th></tr></thead>
+                                                        <tbody><template x-for="(l, i) in countLines(cr)" :key="i"><tr :class="U.num(l.diff) < 0 ? 'row-danger' : U.num(l.diff) > 0 ? 'row-success' : ''"><td x-text="l.name || l.code"></td><td class="o-num-cell" x-text="U.int(l.expected)"></td><td class="o-num-cell" x-text="U.int(l.counted)"></td><td class="o-num-cell fw-bold" x-text="U.int(l.diff)"></td></tr></template></tbody>
+                                                    </table>
+                                                </div>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </template>
+
+                                <!-- ======================= FORM: TRANSFER ======================= -->
+                                <template x-if="current.kind === 'form' && current.form === 'transfer'">
+                                    <div class="o-form-view">
+                                        <template x-if="!current.key && forms.transfer && forms.transfer.lines">
+                                            <div class="o-form-sheet-bg">
+                                                <div class="o-form-sheet">
+                                                    <div class="o-form-title"><label>تحويل مخزون بين الفروع</label><h1>تحويل جديد</h1></div>
+                                                    <div class="o-inner-group cols-2">
+                                                        <div class="o-field-row"><label class="o-field-label">من فرع</label><div class="o-field-value"><select class="o-select" x-model="forms.transfer.from"><template x-for="b in branches" :key="b"><option :value="b" x-text="b" :selected="b === forms.transfer.from"></option></template></select></div></div>
+                                                        <div class="o-field-row"><label class="o-field-label">إلى فرع</label><div class="o-field-value"><select class="o-select" :class="!forms.transfer.to || forms.transfer.to === forms.transfer.from ? 'o-required' : ''" x-model="forms.transfer.to"><option value="">-- اختر --</option><template x-for="b in branches.filter(x => x !== forms.transfer.from)" :key="b"><option :value="b" x-text="b" :selected="b === forms.transfer.to"></option></template></select></div></div>
+                                                    </div>
+                                                    <p class="o-alert info" x-show="branches.length < 2">أضف فروعاً من الإعدادات أولاً.</p>
+                                                    <div class="o-purchase-search mb-2">
+                                                        <input class="o-input" x-model="forms.transfer.search" placeholder="ابحث عن منتج لإضافته...">
+                                                        <div class="o-autocomplete" x-show="trFiltered.length">
+                                                            <template x-for="p in trFiltered" :key="p.Code"><button class="o-dropdown-item" @click="addTrItem(p)"><span x-text="p.Product_Name"></span><span class="ms-auto text-muted small" x-text="'متاح بالمصدر ' + branchQty(p.Code, forms.transfer.from)"></span></button></template>
+                                                        </div>
+                                                    </div>
+                                                    <table class="o-x2many">
+                                                        <thead><tr><th>المنتج</th><th class="o-num-cell">متاح بالمصدر</th><th class="o-num-cell" style="width:110px">الكمية</th><th></th></tr></thead>
+                                                        <tbody>
+                                                            <template x-for="(l, i) in forms.transfer.lines" :key="l.code">
+                                                                <tr><td x-text="l.name"></td><td class="o-num-cell" x-text="U.int(branchQty(l.code, forms.transfer.from))"></td><td class="o-num-cell"><input type="number" min="1" class="o-input text-center" :class="U.num(l.qty) > branchQty(l.code, forms.transfer.from) ? 'o-required' : ''" x-model.number="l.qty"></td><td><button class="btn btn-link btn-sm text-danger" @click="forms.transfer.lines.splice(i, 1)"><i class="fa-solid fa-trash-can"></i></button></td></tr>
+                                                            </template>
+                                                            <tr x-show="!forms.transfer.lines.length"><td colspan="4" class="text-center text-muted">لم تتم إضافة أصناف</td></tr>
+                                                        </tbody>
+                                                    </table>
+                                                    <div class="o-field-row mt-3"><label class="o-field-label">ملاحظات</label><div class="o-field-value"><input class="o-input" x-model="forms.transfer.note"></div></div>
+                                                    <button class="btn btn-primary btn-lg btn-block mt-3 d-md-none" :disabled="loading" @click="saveTransfer()">اعتماد التحويل</button>
+                                                </div>
+                                            </div>
+                                        </template>
+                                        <template x-if="current.key && cr">
+                                            <div class="o-form-sheet-bg">
+                                                <div class="o-form-sheet">
+                                                    <div class="o-form-title"><label>تحويل مخزون</label><h1 x-text="cr.From + ' ← ' + cr.To"></h1></div>
+                                                    <div class="o-inner-group cols-2">
+                                                        <div class="o-field-row"><span class="o-field-label">الرقم</span><div class="o-field-value readonly" x-text="cr.ID"></div></div>
+                                                        <div class="o-field-row"><span class="o-field-label">التاريخ</span><div class="o-field-value readonly" x-text="U.datetime(cr.Date) + ' — ' + (cr.User || '')"></div></div>
+                                                    </div>
+                                                    <table class="o-x2many mt-2"><thead><tr><th>المنتج</th><th class="o-num-cell">الكمية</th></tr></thead>
+                                                        <tbody><template x-for="(l, i) in (U.parseJSON(cr.Items_JSON, []) || [])" :key="i"><tr><td x-text="l.name || l.code"></td><td class="o-num-cell" x-text="U.int(l.qty)"></td></tr></template></tbody>
+                                                    </table>
+                                                </div>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </template>
+
                                 <!-- record vanished (e.g. after refresh) -->
                                 <template x-if="current.kind === 'form' && current.key && !cr && !['product', 'customer'].includes(current.form)">
                                     <div class="o-nocontent"><div class="o-nocontent-icon"><i class="fa-solid fa-circle-question"></i></div><h3>السجل غير متاح</h3><p>ربما ما زالت البيانات قيد التحميل.</p><button class="btn btn-light mt-3" @click="goBack()">رجوع</button></div>
@@ -1281,6 +1763,9 @@
                             </label>
                         </template>
                         <span class="ms-auto d-flex align-items-center gap-2">
+                            <button class="btn btn-sm" :class="currentShift ? 'btn-light' : 'btn-outline-danger'" @click="openShiftDialog()" :title="currentShift ? 'الوردية مفتوحة منذ ' + U.time(currentShift.Open_Time) : 'لا توجد وردية مفتوحة'">
+                                <i class="fa-solid fa-cash-register"></i> <span class="d-mobile-none" x-text="currentShift ? 'إغلاق الوردية' : 'فتح وردية'"></span>
+                            </button>
                             <span class="badge badge-warning" x-show="!isOnline">غير متصل</span>
                             <span class="badge badge-brand d-mobile-none" x-text="currentStore"></span>
                             <span class="o-avatar" :style="'background:' + U.colorFor(user.username)" x-text="U.initials(user.username)"></span>
@@ -1293,11 +1778,15 @@
                             <!-- order (right side in RTL) -->
                             <div class="pos-leftpane" :class="pos.mobileView === 'order' ? '' : 'd-mobile-none'">
                                 <div class="pos-orderlines">
-                                    <template x-for="(l, i) in cart" :key="l.code">
-                                        <button class="pos-orderline" :class="pos.selected === i ? 'selected' : ''" @click="selectLine(i)">
+                                    <template x-for="(l, i) in cart" :key="i + '|' + l.code">
+                                        <div class="pos-orderline" :class="pos.selected === i ? 'selected' : ''" @click="selectLine(i)" role="button" tabindex="0">
                                             <div class="pos-ol-top"><span class="text-truncate" x-text="l.name"></span><span class="o-num" x-text="U.money(U.num(l.price) * U.num(l.qty))"></span></div>
-                                            <div class="pos-ol-info"><b class="o-num" x-text="U.int(l.qty)"></b> وحدة × <span class="o-num" x-text="U.money(l.price)"></span></div>
-                                        </button>
+                                            <div class="pos-ol-info"><b class="o-num" x-text="U.int(l.qty)"></b> وحدة × <span class="o-num" x-text="U.money(l.price)"></span>
+                                                <template x-if="l.tracked">
+                                                    <button class="pos-serial-chip" :class="l.serial ? '' : 'missing'" @click.stop="openSerialPicker(i)"><i class="fa-solid fa-barcode"></i> <span class="ltr" x-text="l.serial || 'أدخل IMEI'"></span></button>
+                                                </template>
+                                            </div>
+                                        </div>
                                     </template>
                                     <div class="o-nocontent" x-show="!cart.length" style="margin-top:40px">
                                         <div class="o-nocontent-icon"><i class="fa-solid fa-cart-shopping"></i></div>
@@ -1380,6 +1869,16 @@
                                                 <div class="text-muted">المطلوب</div>
                                                 <div class="amount" x-text="U.money(cartTotal)"></div>
                                                 <div class="small text-muted" x-text="cart.length + ' صنف • ' + cartCount + ' قطعة'"></div>
+                                                <template x-if="pos.exchangeCredit > 0">
+                                                    <div class="o-alert info mt-2 text-start">
+                                                        <div>رصيد الاستبدال (تم رده للدرج): <b x-text="U.money(pos.exchangeCredit)"></b></div>
+                                                        <div x-text="cartTotal >= pos.exchangeCredit ? 'يدفع العميل الفرق: ' + U.money(cartTotal - pos.exchangeCredit) : 'يُرد للعميل: ' + U.money(pos.exchangeCredit - cartTotal)"></div>
+                                                    </div>
+                                                </template>
+                                                <template x-if="(checkout.type === 'Credit' || checkout.type === 'Installment') && checkout.customer && creditLimit(checkout.customer) > 0">
+                                                    <div class="small mt-1" :class="((customers.find(c => c.name === checkout.customer) || {}).debt || 0) + cartTotal - U.num(checkout.paid) > creditLimit(checkout.customer) ? 'text-danger fw-bold' : 'text-muted'"
+                                                        x-text="'حد الائتمان ' + U.money(creditLimit(checkout.customer)) + ' • المديونية الحالية ' + U.money((customers.find(c => c.name === checkout.customer) || {}).debt || 0)"></div>
+                                                </template>
                                             </div>
                                             <div class="o-field-row"><label class="o-field-label">العميل <span class="text-danger" x-show="checkout.type === 'Credit' || checkout.type === 'Installment'">*</span></label>
                                                 <div class="o-field-value"><input class="o-input" list="dl-customers" :class="(checkout.type === 'Credit' || checkout.type === 'Installment') && !checkout.customer ? 'o-required' : ''" x-model="checkout.customer" placeholder="عميل نقدي"></div>
@@ -1433,11 +1932,11 @@
                                 <h3 class="fs-4 mb-1" x-text="pos.lastOrder.offline ? 'تم حفظ الطلب (سيُزامن لاحقاً)' : 'تمت عملية البيع بنجاح'"></h3>
                                 <p class="text-muted mb-3" x-text="U.money(pos.lastOrder.total)"></p>
                                 <div class="o-card o-card-body text-start" id="receipt">
-                                    <div class="text-center fw-bold mb-1">2M Store</div>
+                                    <div class="text-center fw-bold mb-1" x-text="shopName"></div>
                                     <div class="text-center small text-muted mb-2" x-text="U.datetime(pos.lastOrder.date) + ' • ' + currentStore"></div>
                                     <table class="o-x2many">
-                                        <template x-for="l in pos.lastOrder.lines" :key="l.code">
-                                            <tr><td x-text="l.name + ' × ' + l.qty"></td><td class="o-num-cell" x-text="U.money(U.num(l.price) * U.num(l.qty))"></td></tr>
+                                        <template x-for="(l, i) in pos.lastOrder.lines" :key="i">
+                                            <tr><td><span x-text="l.name + ' × ' + l.qty"></span><div class="small text-muted ltr" x-show="l.serial" x-text="'IMEI: ' + l.serial + (l.warrantyMonths ? ' • ضمان ' + l.warrantyMonths + ' شهر' : '')"></div></td><td class="o-num-cell" x-text="U.money(U.num(l.price) * U.num(l.qty))"></td></tr>
                                         </template>
                                     </table>
                                     <div class="o-totals"><table>
@@ -1590,6 +2089,270 @@
         </div>
     </template>
 
+    <!-- Maintenance status -->
+    <template x-if="dialog === 'maintStatus' && maintTarget">
+        <div class="o-dialog-backdrop" @click.self="closeDialog()">
+            <form class="o-dialog o-dialog-compact" @submit.prevent="submitMaintStatus()">
+                <div class="o-dialog-header"><h4 x-text="'تحديث: ' + (maintTarget.Phone_Type || 'جهاز') + ' — ' + (maintTarget.Client_Name || '')"></h4><button type="button" class="btn btn-link btn-icon" @click="closeDialog()"><i class="fa-solid fa-xmark"></i></button></div>
+                <div class="o-dialog-body">
+                    <div class="o-stage-picker">
+                        <template x-for="st in MAINT_STAGES.concat(['ملغي'])" :key="st">
+                            <button type="button" class="o-stage" :class="maintForm.status === st ? 'active' : ''" @click="maintForm.status = st" x-text="st"></button>
+                        </template>
+                    </div>
+                    <div class="o-field-row"><label class="o-field-label">التكلفة النهائية</label><div class="o-field-value"><input type="number" min="0" class="o-input" x-model="maintForm.finalCost"></div></div>
+                    <div class="o-field-row"><label class="o-field-label">الفني</label><div class="o-field-value"><input class="o-input" x-model="maintForm.technician"></div></div>
+                    <div class="o-field-row"><label class="o-field-label">ملاحظة</label><div class="o-field-value"><textarea class="o-textarea" rows="2" x-model="maintForm.note" placeholder="ما تم في الجهاز، قطع الغيار..."></textarea></div></div>
+                    <label class="d-flex align-items-center gap-2 mt-2" x-show="/جاهز/.test(maintForm.status) && maintTarget.Phone_Number"><input type="checkbox" class="o-check" x-model="maintForm.notify"> إرسال رسالة واتساب للعميل بأن الجهاز جاهز</label>
+                </div>
+                <div class="o-dialog-footer">
+                    <button type="submit" class="btn btn-primary" :disabled="loading">حفظ</button>
+                    <button type="button" class="btn btn-secondary" @click="closeDialog()">إلغاء</button>
+                </div>
+            </form>
+        </div>
+    </template>
+
+    <!-- User -->
+    <template x-if="dialog === 'user'">
+        <div class="o-dialog-backdrop" @click.self="closeDialog()">
+            <form class="o-dialog o-dialog-compact" @submit.prevent="saveUser()">
+                <div class="o-dialog-header"><h4 x-text="userForm._editing ? 'تعديل المستخدم: ' + userForm.username : 'مستخدم جديد'"></h4><button type="button" class="btn btn-link btn-icon" @click="closeDialog()"><i class="fa-solid fa-xmark"></i></button></div>
+                <div class="o-dialog-body">
+                    <div class="o-field-row" x-show="!userForm._editing"><label class="o-field-label">اسم المستخدم</label><div class="o-field-value"><input class="o-input ltr" autocomplete="off" :class="!userForm.username ? 'o-required' : ''" x-model.trim="userForm.username"></div></div>
+                    <div class="o-field-row"><label class="o-field-label" x-text="userForm._editing ? 'كلمة مرور جديدة' : 'كلمة المرور'"></label><div class="o-field-value"><input type="password" class="o-input ltr" autocomplete="new-password" x-model="userForm.password" :placeholder="userForm._editing ? 'اتركها فارغة لعدم التغيير' : '4 أحرف على الأقل'"></div></div>
+                    <div class="o-field-row"><label class="o-field-label">الصلاحية</label><div class="o-field-value"><select class="o-select" x-model="userForm.role"><option value="worker">موظف (بيع وصيانة)</option><option value="admin">مدير (كل الصلاحيات)</option></select></div></div>
+                    <div class="o-field-row"><label class="o-field-label">الفرع</label><div class="o-field-value"><select class="o-select" x-model="userForm.store"><template x-for="b in branches" :key="b"><option :value="b" x-text="b" :selected="b === userForm.store"></option></template></select></div></div>
+                    <div class="o-field-row" x-show="userForm._editing"><label class="o-field-label">الحساب نشط</label><div class="o-field-value"><label class="o-toggle"><input type="checkbox" x-model="userForm.active"><span></span></label></div></div>
+                    <p class="small text-muted">تُحفظ كلمات المرور مشفّرة (SHA-256 مع salt) ولا تُرسل إلى المتصفح.</p>
+                </div>
+                <div class="o-dialog-footer">
+                    <button type="submit" class="btn btn-primary" :disabled="loading">حفظ</button>
+                    <button type="button" class="btn btn-secondary" @click="closeDialog()">إلغاء</button>
+                </div>
+            </form>
+        </div>
+    </template>
+
+    <!-- Add serials -->
+    <template x-if="dialog === 'serials'">
+        <div class="o-dialog-backdrop" @click.self="closeDialog()">
+            <form class="o-dialog o-dialog-compact" @submit.prevent="submitSerials()">
+                <div class="o-dialog-header"><h4 x-text="'إضافة أرقام IMEI — ' + ((invByCode(serialForm.code) || {}).Product_Name || serialForm.code)"></h4><button type="button" class="btn btn-link btn-icon" @click="closeDialog()"><i class="fa-solid fa-xmark"></i></button></div>
+                <div class="o-dialog-body">
+                    <p class="small text-muted mb-2">رقم في كل سطر (أو افصل بمسافة / فاصلة).</p>
+                    <textarea class="o-textarea ltr" rows="6" x-model="serialForm.text" placeholder="356938035643809&#10;356938035643817"></textarea>
+                    <div class="d-flex justify-content-between align-items-center mt-2">
+                        <button type="button" class="btn btn-light btn-sm" @click="scanIntoSerials()"><i class="fa-solid fa-barcode"></i> مسح بالكاميرا</button>
+                        <span class="small text-muted" x-text="U.uniq(serialForm.text.split(/[\s,;]+/).filter(Boolean)).length + ' رقم'"></span>
+                    </div>
+                </div>
+                <div class="o-dialog-footer">
+                    <button type="submit" class="btn btn-primary" :disabled="loading">إضافة</button>
+                    <button type="button" class="btn btn-secondary" @click="closeDialog()">إلغاء</button>
+                </div>
+            </form>
+        </div>
+    </template>
+
+    <!-- POS: pick serial for a line -->
+    <template x-if="dialog === 'serialPick' && cart[serialLine]">
+        <div class="o-dialog-backdrop" @click.self="closeDialog()">
+            <form class="o-dialog sm o-dialog-compact" @submit.prevent="applySerial()">
+                <div class="o-dialog-header"><h4 x-text="'IMEI — ' + cart[serialLine].name"></h4><button type="button" class="btn btn-link btn-icon" @click="closeDialog()"><i class="fa-solid fa-xmark"></i></button></div>
+                <div class="o-dialog-body">
+                    <div class="d-flex gap-1">
+                        <input class="o-input ltr" list="dl-serials" x-model.trim="serialPick" placeholder="اكتب أو امسح الرقم" autofocus>
+                        <button type="button" class="btn btn-light btn-icon" @click="scanSerialForLine()"><i class="fa-solid fa-barcode"></i></button>
+                    </div>
+                    <datalist id="dl-serials"><template x-for="sr in serialOptions" :key="sr.Serial"><option :value="sr.Serial"></option></template></datalist>
+                    <div class="o-serial-list mt-2" x-show="serialOptions.length">
+                        <template x-for="sr in serialOptions.slice(0, 30)" :key="sr.Serial">
+                            <button type="button" class="o-tag ltr" @click="applySerial(sr.Serial)" x-text="sr.Serial"></button>
+                        </template>
+                    </div>
+                    <p class="small text-muted mt-2" x-show="!serialOptions.length">لا توجد أرقام مسجلة بالمخزون لهذا المنتج — يمكنك كتابة الرقم يدوياً.</p>
+                    <p class="small text-muted" x-show="cart[serialLine].warrantyMonths" x-text="'ضمان ' + cart[serialLine].warrantyMonths + ' شهر يبدأ من تاريخ البيع'"></p>
+                </div>
+                <div class="o-dialog-footer">
+                    <button type="submit" class="btn btn-primary">تأكيد</button>
+                    <button type="button" class="btn btn-secondary" @click="closeDialog()">لاحقاً</button>
+                </div>
+            </form>
+        </div>
+    </template>
+
+    <!-- Warranty lookup -->
+    <template x-if="dialog === 'warranty'">
+        <div class="o-dialog-backdrop" @click.self="closeDialog()">
+            <div class="o-dialog o-dialog-compact">
+                <div class="o-dialog-header"><h4><i class="fa-solid fa-shield-halved"></i> فحص الضمان</h4><button class="btn btn-link btn-icon" @click="closeDialog()"><i class="fa-solid fa-xmark"></i></button></div>
+                <div class="o-dialog-body">
+                    <div class="d-flex gap-1">
+                        <input class="o-input ltr" x-model.trim="warrantyQ" placeholder="IMEI / الرقم التسلسلي" autofocus>
+                        <button class="btn btn-light btn-icon" @click="scanWarranty()"><i class="fa-solid fa-barcode"></i></button>
+                    </div>
+                    <template x-if="warrantyResult && warrantyResult.serial">
+                        <div class="o-card o-card-body mt-3">
+                            <div class="d-flex justify-content-between align-items-center"><b x-text="warrantyResult.serial.Product_Name"></b><span class="badge" :class="warrantyState(warrantyResult.serial).cls" x-text="warrantyState(warrantyResult.serial).text"></span></div>
+                            <div class="o-field-row"><span class="o-field-label">العميل</span><div class="o-field-value readonly" x-text="warrantyResult.serial.Customer || '—'"></div></div>
+                            <div class="o-field-row"><span class="o-field-label">الفاتورة</span><div class="o-field-value readonly" x-text="warrantyResult.serial.Invoice_ID || '—'"></div></div>
+                            <div class="o-field-row"><span class="o-field-label">تاريخ البيع</span><div class="o-field-value readonly" x-text="U.date(warrantyResult.serial.Sold_Date) || '—'"></div></div>
+                            <div class="o-field-row"><span class="o-field-label">نهاية الضمان</span><div class="o-field-value readonly fw-bold" x-text="U.date(warrantyResult.serial.Warranty_End) || '—'"></div></div>
+                        </div>
+                    </template>
+                    <template x-if="warrantyResult && warrantyResult.sale">
+                        <div class="o-card o-card-body mt-3">
+                            <p>وُجد الرقم في الفاتورة <a href="#" @click.prevent="closeDialog(); openSale(warrantyResult.sale)" x-text="saleRef(warrantyResult.sale)"></a> بتاريخ <span x-text="U.date(warrantyResult.sale.Date)"></span> للعميل <b x-text="warrantyResult.sale.Customer || 'عميل نقدي'"></b>.</p>
+                        </div>
+                    </template>
+                    <p class="text-danger mt-3" x-show="warrantyResult && warrantyResult.none">لا يوجد جهاز مسجل بهذا الرقم.</p>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <!-- Barcode labels -->
+    <template x-if="dialog === 'labels'">
+        <div class="o-dialog-backdrop" @click.self="closeDialog()">
+            <div class="o-dialog">
+                <div class="o-dialog-header"><h4><i class="fa-solid fa-barcode"></i> طباعة ملصقات الباركود</h4><button class="btn btn-link btn-icon" @click="closeDialog()"><i class="fa-solid fa-xmark"></i></button></div>
+                <div class="o-dialog-body">
+                    <div class="d-flex flex-wrap gap-3 align-items-center mb-2">
+                        <label class="d-flex align-items-center gap-1"><input type="checkbox" class="o-check" x-model="labelForm.showName"> الاسم</label>
+                        <label class="d-flex align-items-center gap-1"><input type="checkbox" class="o-check" x-model="labelForm.showPrice"> السعر</label>
+                        <label class="d-flex align-items-center gap-1">المقاس <select class="o-select o-select-sm" x-model="labelForm.size"><option value="50x25">50×25 مم</option><option value="38x25">38×25 مم</option><option value="a4">ورقة A4 (3×8)</option></select></label>
+                    </div>
+                    <div class="o-table-wrap" style="max-height:40vh">
+                        <table class="o-x2many">
+                            <thead><tr><th>المنتج</th><th class="o-num-cell" style="width:100px">النسخ</th><th></th></tr></thead>
+                            <tbody>
+                                <template x-for="(it, i) in labelForm.items" :key="it.code">
+                                    <tr><td><span x-text="it.name"></span><div class="small text-muted ltr" x-text="it.code"></div></td><td><input type="number" min="0" max="500" class="o-input text-center" x-model.number="it.copies"></td><td><button class="btn btn-link btn-sm text-danger" @click="labelForm.items.splice(i, 1)"><i class="fa-solid fa-trash-can"></i></button></td></tr>
+                                </template>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="o-label-preview mt-2" x-show="labelForm.items.length">
+                        <div class="o-label" :class="'size-' + labelForm.size">
+                            <div class="o-label-name" x-show="labelForm.showName" x-text="labelForm.items[0] && labelForm.items[0].name"></div>
+                            <div class="o-label-bars" x-html="labelForm.items[0] ? barcodeSvg(labelForm.items[0].code) : ''"></div>
+                            <div class="o-label-foot"><span class="ltr" x-text="labelForm.items[0] && labelForm.items[0].code"></span><b x-show="labelForm.showPrice" x-text="labelForm.items[0] && U.money(labelForm.items[0].price)"></b></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="o-dialog-footer">
+                    <button class="btn btn-primary" :disabled="!labelSheet.length" @click="printAs('labels')"><i class="fa-solid fa-print"></i> <span x-text="'طباعة ' + labelSheet.length + ' ملصق'"></span></button>
+                    <button class="btn btn-secondary" @click="closeDialog()">إغلاق</button>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <!-- Shift open -->
+    <template x-if="dialog === 'shiftOpen'">
+        <div class="o-dialog-backdrop" @click.self="closeDialog()">
+            <form class="o-dialog sm o-dialog-compact" @submit.prevent="submitOpenShift()">
+                <div class="o-dialog-header"><h4 x-text="'فتح وردية — ' + currentStore"></h4><button type="button" class="btn btn-link btn-icon" @click="closeDialog()"><i class="fa-solid fa-xmark"></i></button></div>
+                <div class="o-dialog-body">
+                    <div class="o-field-row"><span class="o-field-label">رصيد الدرج بالنظام</span><div class="o-field-value readonly" x-text="U.money(shopCash)"></div></div>
+                    <div class="o-field-row"><label class="o-field-label">النقدية الافتتاحية</label><div class="o-field-value"><input type="number" min="0" class="o-input" x-model="shiftForm.openingCash"></div></div>
+                    <div class="o-field-row"><label class="o-field-label">ملاحظة</label><div class="o-field-value"><input class="o-input" x-model="shiftForm.note"></div></div>
+                </div>
+                <div class="o-dialog-footer">
+                    <button type="submit" class="btn btn-primary" :disabled="loading">فتح الوردية</button>
+                    <button type="button" class="btn btn-secondary" @click="closeDialog()">إلغاء</button>
+                </div>
+            </form>
+        </div>
+    </template>
+
+    <!-- Shift close -->
+    <template x-if="dialog === 'shiftClose' && currentShift">
+        <div class="o-dialog-backdrop" @click.self="closeDialog()">
+            <form class="o-dialog o-dialog-compact" @submit.prevent="submitCloseShift()" x-data="{ get sm() { return shiftSummary(currentShift) || {}; } }">
+                <div class="o-dialog-header"><h4 x-text="'إغلاق الوردية — ' + currentShift.User"></h4><button type="button" class="btn btn-link btn-icon" @click="closeDialog()"><i class="fa-solid fa-xmark"></i></button></div>
+                <div class="o-dialog-body">
+                    <p class="small text-muted mb-2" x-text="'مفتوحة منذ ' + U.datetime(currentShift.Open_Time)"></p>
+                    <table class="o-x2many">
+                        <tbody>
+                            <tr><td>النقدية الافتتاحية</td><td class="o-num-cell" x-text="U.money(currentShift.Opening_Cash)"></td></tr>
+                            <tr><td x-text="'مبيعات نقدية (' + sm.salesCount + ' فاتورة)'"></td><td class="o-num-cell text-success" x-text="'+ ' + U.money(sm.cashSales)"></td></tr>
+                            <tr><td>مصروفات من الدرج</td><td class="o-num-cell text-danger" x-text="'- ' + U.money(sm.expenses)"></td></tr>
+                            <tr><td>مرتجعات نقدية</td><td class="o-num-cell text-danger" x-text="'- ' + U.money(sm.refunds)"></td></tr>
+                            <tr class="text-muted"><td>مبيعات بالمحافظ (لا تدخل الدرج)</td><td class="o-num-cell" x-text="U.money(sm.otherSales)"></td></tr>
+                            <tr class="fw-bold"><td>رصيد الدرج المتوقع (النظام)</td><td class="o-num-cell" x-text="U.money(shopCash)"></td></tr>
+                        </tbody>
+                    </table>
+                    <div class="o-field-row mt-3"><label class="o-field-label">النقدية الفعلية بالدرج</label><div class="o-field-value"><input type="number" min="0" class="o-input" :class="shiftForm.counted === '' ? 'o-required' : ''" x-model="shiftForm.counted" autofocus></div></div>
+                    <div class="o-field-row" x-show="shiftForm.counted !== ''"><span class="o-field-label">الفرق</span><div class="o-field-value readonly fw-bold" :class="U.num(shiftForm.counted) - shopCash < 0 ? 'text-danger' : U.num(shiftForm.counted) - shopCash > 0 ? 'text-success' : ''" x-text="(U.num(shiftForm.counted) - shopCash === 0 ? 'مطابق ' : U.num(shiftForm.counted) - shopCash < 0 ? 'عجز ' : 'زيادة ') + U.money(Math.abs(U.num(shiftForm.counted) - shopCash))"></div></div>
+                    <div class="o-field-row"><label class="o-field-label">ملاحظة</label><div class="o-field-value"><input class="o-input" x-model="shiftForm.note"></div></div>
+                    <label class="d-flex align-items-center gap-2"><input type="checkbox" class="o-check" x-model="shiftForm.adjustCash"> تسوية رصيد الدرج بالنظام على المبلغ الفعلي</label>
+                </div>
+                <div class="o-dialog-footer">
+                    <button type="submit" class="btn btn-primary" :disabled="loading">إغلاق الوردية</button>
+                    <button type="button" class="btn btn-secondary" @click="closeDialog()">إلغاء</button>
+                </div>
+            </form>
+        </div>
+    </template>
+
+    <!-- Customer statement -->
+    <template x-if="dialog === 'statement'">
+        <div class="o-dialog-backdrop" @click.self="closeDialog()">
+            <div class="o-dialog lg">
+                <div class="o-dialog-header"><h4 x-text="'كشف حساب: ' + statement.name"></h4><button class="btn btn-link btn-icon" @click="closeDialog()"><i class="fa-solid fa-xmark"></i></button></div>
+                <div class="o-dialog-body">
+                    <div class="o-print-statement" id="print-statement">
+                        <div class="o-statement-head">
+                            <div><b class="fs-5" x-text="shopName"></b><div class="small text-muted" x-text="currentStore"></div></div>
+                            <div class="text-end"><b>كشف حساب عميل</b><div class="small" x-text="statement.name + (statement.phone ? ' — ' + statement.phone : '')"></div><div class="small text-muted" x-text="'حتى ' + U.date(new Date())"></div></div>
+                        </div>
+                        <table class="o-x2many">
+                            <thead><tr><th>التاريخ</th><th>البيان</th><th class="o-num-cell">مدين</th><th class="o-num-cell">دائن</th><th class="o-num-cell">الرصيد</th></tr></thead>
+                            <tbody>
+                                <template x-for="(r, i) in statement.rows" :key="i">
+                                    <tr><td class="text-nowrap" x-text="U.date(r.date)"></td><td x-text="r.label"></td><td class="o-num-cell" x-text="r.debit ? U.money(r.debit) : ''"></td><td class="o-num-cell" x-text="r.credit ? U.money(r.credit) : ''"></td><td class="o-num-cell fw-semibold" x-text="U.money(r.balance)"></td></tr>
+                                </template>
+                                <tr x-show="!statement.rows.length"><td colspan="5" class="text-center text-muted">لا توجد حركات</td></tr>
+                            </tbody>
+                        </table>
+                        <div class="o-totals"><table><tr class="grand"><td>الرصيد المستحق</td><td :class="statement.balance > 0 ? 'text-danger' : ''" x-text="U.money(statement.balance)"></td></tr></table></div>
+                    </div>
+                </div>
+                <div class="o-dialog-footer">
+                    <button class="btn btn-primary" @click="printAs('statement')"><i class="fa-solid fa-print"></i> طباعة / PDF</button>
+                    <a class="btn btn-success" x-show="statement.phone" target="_blank" :href="waLink(statement.phone || '', fillTpl('statement', { name: statement.name, balance: U.money(statement.balance) }))"><i class="fa-brands fa-whatsapp"></i> إرسال الرصيد</a>
+                    <button class="btn btn-secondary" @click="closeDialog()">إغلاق</button>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <!-- Installment reminders -->
+    <template x-if="dialog === 'reminders'">
+        <div class="o-dialog-backdrop" @click.self="closeDialog()">
+            <div class="o-dialog">
+                <div class="o-dialog-header"><h4><i class="fa-brands fa-whatsapp text-success"></i> تذكير العملاء بالأقساط</h4><button class="btn btn-link btn-icon" @click="closeDialog()"><i class="fa-solid fa-xmark"></i></button></div>
+                <div class="o-dialog-body">
+                    <p class="small text-muted mb-2">العملاء الذين لديهم أقساط مستحقة اليوم أو متأخرة. اضغط إرسال لفتح واتساب برسالة جاهزة (يمكن تعديل نص الرسالة من الإعدادات).</p>
+                    <template x-for="x in reminderList" :key="x.customer">
+                        <div class="o-reminder-row">
+                            <span class="o-avatar" :style="'background:' + U.colorFor(x.customer)" x-text="U.initials(x.customer)"></span>
+                            <div class="flex-1" style="min-width:0">
+                                <div class="d-flex justify-content-between gap-2"><b x-text="x.customer"></b><b class="o-num" x-text="U.money(x.amount)"></b></div>
+                                <div class="small text-muted text-truncate" x-text="x.count + ' قسط • من ' + U.date(x.date)"></div>
+                            </div>
+                            <a class="btn btn-success btn-sm" x-show="x.phone" target="_blank" :href="waLink(x.phone, reminderText(x))" @click="$el.classList.add('sent')"><i class="fa-brands fa-whatsapp"></i> إرسال</a>
+                            <span class="badge badge-warning" x-show="!x.phone">بدون رقم</span>
+                        </div>
+                    </template>
+                    <p class="text-center text-muted" x-show="!reminderList.length">لا توجد أقساط مستحقة 🎉</p>
+                </div>
+            </div>
+        </div>
+    </template>
+
     <!-- Scanner (kept in DOM while open so the camera element exists) -->
     <template x-if="dialog === 'scanner'">
         <div class="o-dialog-backdrop" @click.self="closeScanner()">
@@ -1599,6 +2362,17 @@
             </div>
         </div>
     </template>
+
+    <!-- Print-only sheets -->
+    <div id="print-labels" class="o-print-sheet" x-show="printMode === 'labels'" x-cloak :class="'size-' + labelForm.size">
+        <template x-for="(it, i) in labelSheet" :key="i">
+            <div class="o-label" :class="'size-' + labelForm.size">
+                <div class="o-label-name" x-show="labelForm.showName" x-text="it.name"></div>
+                <div class="o-label-bars" x-html="barcodeSvg(it.code)"></div>
+                <div class="o-label-foot"><span class="ltr" x-text="it.code"></span><b x-show="labelForm.showPrice" x-text="U.money(it.price)"></b></div>
+            </div>
+        </template>
+    </div>
 
     <!-- Datalists (autocomplete sources) -->
     <datalist id="dl-customers"><template x-for="c in customerNames" :key="c"><option :value="c"></option></template></datalist>

@@ -3,7 +3,9 @@
    navigation (with browser/Android back support), dialogs, notifications.
    ===================================================================== */
 const API_URL = "https://script.google.com/macros/s/AKfycbzNTEg8fiuwfd8WgnTbF_FGhTXBsRTwj8jdDC9yPtotf6dLm_nnP1VZvMZkf2EfK0RW/exec";
-const APP_VERSION = '6.0.0';
+const APP_VERSION = '7.0.0';
+const EMPTY_DATA = () => ({ Inventory: [], Maintenance: [], Wallets: [], Sales: [], Settings: [], Users: [], Expenses: [], Customers: [], Installments: [], Suppliers: [], Purchases: [], SupplierPayments: [], Returns: [], Serials: [], StockCounts: [], Shifts: [], Audit: [], Config: [], BranchStock: [], Transfers: [], ProductExtras: [], MaintLog: [] });
+const READ_ACTIONS = ['getAllData', 'login', 'listBackups', 'ping'];
 
 window.CoreMixin = {
     // ---------- State ----------
@@ -16,7 +18,7 @@ window.CoreMixin = {
     user: { username: '', role: '' },
     currentStore: localStorage.getItem('2m_store') || 'الرئيسي',
     loginForm: { username: '', password: '' },
-    data: { Inventory: [], Maintenance: [], Wallets: [], Sales: [], Settings: [], Users: [], Expenses: [], Customers: [], Installments: [], Suppliers: [], Purchases: [], SupplierPayments: [] },
+    data: EMPTY_DATA(),
     dataVersion: 0,
     lastSync: null,
     shopCash: 0,
@@ -71,7 +73,9 @@ window.CoreMixin = {
         payloadData.auditUser = this.user.username;
         payloadData.auditTime = new Date().toISOString();
 
-        const queueable = action !== 'getAllData' && action !== 'login';
+        const queueable = !READ_ACTIONS.includes(action) && action !== 'backupNow';
+        // Unique id per write: the server extension ignores re-sends of the same operation
+        if (queueable && !payloadData.clientOpId) payloadData.clientOpId = U.uid();
         const enqueue = (msg) => {
             this.offlineQueue.push({ action, data: payloadData, timestamp: Date.now() });
             localStorage.setItem('2m_offline_queue', JSON.stringify(this.offlineQueue));
@@ -135,7 +139,7 @@ window.CoreMixin = {
     async fetchData() {
         const res = await this.callApi('getAllData');
         if (res && !res.error && typeof res === 'object') {
-            const data = Object.assign({ Inventory: [], Maintenance: [], Wallets: [], Sales: [], Settings: [], Users: [], Expenses: [], Customers: [], Installments: [], Suppliers: [], Purchases: [], SupplierPayments: [] }, res);
+            const data = Object.assign(EMPTY_DATA(), res);
             Object.keys(data).forEach(table => {
                 if (Array.isArray(data[table])) data[table].forEach((r, i) => {
                     if (r && typeof r === 'object' && !Array.isArray(r)) {
@@ -154,7 +158,7 @@ window.CoreMixin = {
     loadCachedData() {
         const cached = U.parseJSON(localStorage.getItem('2m_cache'), null);
         if (cached) {
-            this.data = Object.assign({}, this.data, cached);
+            this.data = Object.assign(EMPTY_DATA(), cached);
             const cash = (this.data.Settings || []).find(s => s.Key === 'Shop_Cash' || s.Setting_Name === 'Shop_Cash');
             this.shopCash = cash ? Number(cash.Value || 0) : 0;
             this.dataVersion++;
@@ -163,6 +167,7 @@ window.CoreMixin = {
 
     // ---------- Auth ----------
     initCore() {
+        this.applyTheme();
         window.addEventListener('online', () => { this.isOnline = true; this.syncOfflineQueue(); });
         window.addEventListener('offline', () => { this.isOnline = false; this.showToast('أنت الآن في وضع عدم الاتصال', 'error'); });
         window.addEventListener('popstate', (e) => this.onPopState(e));

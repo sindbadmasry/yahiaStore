@@ -38,7 +38,7 @@
                 default: return r.ID || ('i' + r._i);
             }
         },
-        isDirty(form) { return JSON.stringify(this.forms[form]) !== JSON.stringify(this.formOrig[form]); },
+        isDirty(form) { return !!form && JSON.stringify(this.forms[form]) !== JSON.stringify(this.formOrig[form]); },
         discardForm(form) { this.forms[form] = U.clone(this.formOrig[form]); },
         formTitle(entry) {
             if (entry.title) return entry.title;
@@ -53,7 +53,7 @@
                 case 'supplier': return rec ? rec.Name : entry.key;
                 case 'wallet': return entry.key;
                 case 'purchase': return entry.key ? 'فاتورة مشتريات ' + entry.key : 'فاتورة مشتريات جديدة';
-                default: return f.title || '';
+                default: return this.extFormTitle(entry) || f.title || '';
             }
         },
         formRecord(entry) {
@@ -70,7 +70,7 @@
                 case 'wallet': return this.dynamicWallets.find(w => w.name === k);
                 case 'purchase': return byKey(this.data.Purchases, 'purchase');
             }
-            return null;
+            return this.extFormRecord(entry);
         },
         get cr() { return this.formRecord(this.current); },
         /** After back/forward navigation make sure the draft matches the record shown. */
@@ -108,6 +108,9 @@
             const d = rec ? { ...rec } : { Category: category || 'صنف عام', Code: '', Product_Name: '', Cost_Price: '', Selling_Price: '', Stock: 1, Min_Stock: 1 };
             d._key = rec ? rec.Code : null;
             d._editing = !!rec;
+            const x = rec ? this.productExtra(rec.Code) : null;
+            d.Warranty_Months = x ? U.num(x.Warranty_Months) : 0;
+            d.Track_Serial = x ? /^(true|1|yes)$/i.test(String(x.Track_Serial)) : false;
             return d;
         },
         openProduct(rec) { this.openForm('product', rec, this._productDraft(rec)); },
@@ -186,7 +189,7 @@
         // POS
         // =================================================================
         cart: [],
-        pos: { category: 'all', search: '', selected: -1, mode: 'qty', buffer: '', screen: 'products', mobileView: 'products', lastOrder: null },
+        pos: { category: 'all', search: '', selected: -1, mode: 'qty', buffer: '', screen: 'products', mobileView: 'products', lastOrder: null, exchangeCredit: 0 },
         checkout: { customer: '', type: 'Cash', paid: '', walletName: '', updateCashOrWallet: true, months: 1, downpaymentType: 'Cash', interestRate: 0, installmentDurationType: 'Monthly', previewInstAmount: 0 },
         openPos(replace = false) { this.pos.screen = 'products'; this._pushNav({ screen: 'pos', app: 'pos', stack: [] }, replace); },
         get posCategories() { return U.uniq((this.data.Inventory || []).map(i => i.Category || 'صنف عام')); },
@@ -201,16 +204,21 @@
         get cartTotal() { return this.cart.reduce((sum, item) => sum + (U.num(item.price) * U.num(item.qty)), 0); },
         get cartCount() { return this.cart.reduce((s, i) => s + U.num(i.qty), 0); },
         addToCart(item) {
-            if (U.num(item.Stock) <= 0) return this.showToast('عذراً، هذا المنتج غير متوفر حالياً بالمخزون', 'error');
-            const idx = this.cart.findIndex(c => c.code === item.Code);
+            const avail = this.availableQty(item);
+            if (avail <= 0) return this.showToast(U.num(item.Stock) > 0 ? 'المنتج غير متوفر في فرع ' + this.currentStore : 'عذراً، هذا المنتج غير متوفر حالياً بالمخزون', 'error');
+            const inCart = U.sum(this.cart.filter(c => c.code === item.Code), c => c.qty);
+            if (inCart >= avail) return this.showToast('الكمية المطلوبة تتجاوز المخزون المتاح', 'warning');
+            const tracked = this.isTracked(item);
+            const idx = tracked ? -1 : this.cart.findIndex(c => c.code === item.Code);
             if (idx >= 0) {
-                const ex = this.cart[idx];
-                if (ex.qty >= U.num(item.Stock)) return this.showToast('الكمية المطلوبة تتجاوز المخزون المتاح', 'warning');
-                ex.qty++;
+                this.cart[idx].qty++;
                 this.pos.selected = idx;
             } else {
-                this.cart.push({ code: item.Code, name: item.Product_Name, price: item.Selling_Price, qty: 1, max: item.Stock });
+                const line = { code: item.Code, name: item.Product_Name, price: item.Selling_Price, qty: 1, max: avail };
+                if (tracked) { line.tracked = true; line.serial = ''; line.warrantyMonths = this.warrantyMonths(item.Code); }
+                this.cart.push(line);
                 this.pos.selected = this.cart.length - 1;
+                if (tracked) this.$nextTick(() => this.openSerialPicker(this.cart.length - 1));
             }
             this.pos.buffer = '';
         },
@@ -243,12 +251,13 @@
             }
             const v = this.pos.buffer === '' ? 0 : Number(this.pos.buffer);
             if (this.pos.mode === 'qty') {
+                if (line.tracked && v > 1) { this.pos.buffer = '1'; line.qty = 1; return this.showToast('الأجهزة ذات الرقم التسلسلي تُضاف كل جهاز في سطر', 'warning'); }
                 if (v > U.num(line.max)) { this.showToast('الكمية تتجاوز المخزون المتاح (' + line.max + ')', 'warning'); this.pos.buffer = String(line.max); line.qty = U.num(line.max); return; }
                 line.qty = v;
             } else line.price = v;
         },
         removeLine(i) { this.cart.splice(i, 1); this.pos.selected = Math.min(this.pos.selected, this.cart.length - 1); },
-        clearCart() { if (this.cart.length) this.showConfirm('إلغاء الطلب الحالي وتفريغ السلة؟', () => { this.cart = []; this.pos.selected = -1; }); },
+        clearCart() { if (this.cart.length) this.showConfirm('إلغاء الطلب الحالي وتفريغ السلة؟', () => { this.cart = []; this.pos.selected = -1; this.pos.exchangeCredit = 0; }); },
         openCheckoutModal() {
             this.cart = this.cart.filter(l => U.num(l.qty) > 0);
             if (!this.cart.length) return;
@@ -283,12 +292,24 @@
             const c = this.checkout;
             if ((c.type === 'Installment' || c.type === 'Credit') && !c.customer) return this.showToast('اسم العميل إلزامي في حالة البيع الآجل أو التقسيط', 'error');
             if ((c.type === 'Wallet' || (c.type === 'Installment' && U.num(c.paid) > 0 && c.downpaymentType === 'Wallet')) && !c.walletName) return this.showToast('يرجى تحديد المحفظة الإلكترونية المستلمة', 'error');
+            const missing = this.cart.find(l => l.tracked && !l.serial);
+            if (missing) return this.showToast('أدخل رقم IMEI / السيريال للجهاز: ' + missing.name, 'error');
             if (c.type === 'Installment') c.previewInstAmount = this.instPreview.each;
-            const payload = { items: this.cart, total: this.cartTotal, checkoutDetails: c };
+            if ((c.type === 'Credit' || c.type === 'Installment') && !this._creditOk) {
+                const limit = this.creditLimit(c.customer);
+                const cust = this.customers.find(x => x.name === c.customer);
+                const newDebt = (cust ? cust.debt : 0) + (this.cartTotal - U.num(c.paid));
+                if (limit > 0 && newDebt > limit) {
+                    const msg = 'مديونية العميل ستصبح ' + U.money(newDebt) + ' وتتجاوز حد الائتمان ' + U.money(limit);
+                    if (!this.isAdmin) return this.showToast(msg + ' — يلزم موافقة المدير', 'error');
+                    return this.showConfirm(msg + '. اعتماد البيع رغم ذلك؟', () => { this._creditOk = true; this.confirmSale().finally(() => { this._creditOk = false; }); });
+                }
+            }
+            const payload = { items: this.cart.map(l => { const o = { code: l.code, name: l.name, price: l.price, qty: l.qty, max: l.max }; if (l.tracked) { o.serial = l.serial; o.warrantyMonths = l.warrantyMonths; } return o; }), total: this.cartTotal, checkoutDetails: c };
             const res = await this.callApi('processSale', payload);
             if (res && (res.success || res.offline)) {
-                this.pos.lastOrder = { lines: U.clone(this.cart), total: this.cartTotal, checkout: U.clone(c), date: new Date().toISOString(), ref: res.invoiceId || res.id || '' , offline: !!res.offline };
-                this.cart = []; this.pos.selected = -1;
+                this.pos.lastOrder = { lines: U.clone(this.cart), total: this.cartTotal, checkout: U.clone(c), date: new Date().toISOString(), ref: res.invoiceId || res.id || '', offline: !!res.offline, exchangeCredit: U.num(this.pos.exchangeCredit) };
+                this.cart = []; this.pos.selected = -1; this.pos.exchangeCredit = 0;
                 this.checkout.customer = '';
                 this.pos.screen = 'receipt';
                 if (!res.offline) { this.showToast('تم اعتماد الفاتورة بنجاح'); this.fetchData(); }
@@ -503,6 +524,13 @@
                 x.total += U.num(i.Total); x.paid += U.num(i.Paid); x.debt += this.contractRemaining(i); x.contracts++;
                 if (!x.phone && i.Phone) x.phone = i.Phone;
             });
+            (this.data.Returns || []).forEach(r => {
+                if (!r.Customer || r.Customer === 'عميل نقدي' || !map.has(r.Customer)) return;
+                const x = map.get(r.Customer);
+                x.total -= U.num(r.Total);
+                if (r.Refund_Method === 'Debt') x.debt = Math.max(0, x.debt - U.num(r.Total));
+            });
+            map.forEach(x => { x.limit = this.creditLimit(x.name); x.overLimit = x.limit > 0 && x.debt > x.limit; });
             return Array.from(map.values());
         },
         get totalCustomerDebt() { return U.sum(this.customers, c => c.debt); },
@@ -588,6 +616,10 @@
                 const paid = U.num(p.Paid !== undefined && p.Paid !== '' ? p.Paid : p.Total);
                 if (paid) out.push({ _k: 'p' + p._i, date: p.Date, journal: 'المشتريات', label: 'مشتريات من ' + this.supplierName(p), method: 'نقدية', debit: 0, credit: paid, user: p.User || '', src: { form: 'purchase', rec: p } });
             });
+            (this.data.Returns || []).forEach(r => {
+                if (r.Refund_Method === 'Debt') return;
+                out.push({ _k: 'r' + r._i, date: r.Date, journal: 'المرتجعات', label: 'مرتجع فاتورة ' + (r.Invoice_ID || '') + ' - ' + (r.Customer || 'عميل نقدي'), method: r.Refund_Method === 'Wallet' ? 'محفظة' : 'نقدية', debit: 0, credit: U.num(r.Total), user: r.User || '', Store: r.Store, src: { form: 'return', rec: r } });
+            });
             (this.data.SupplierPayments || []).forEach(p => out.push({ _k: 'sp' + p._i, date: p.Date, journal: 'المشتريات', label: 'سداد مورد - ' + (p.Supplier_Name || p.Supplier_ID || ''), method: 'نقدية', debit: 0, credit: U.num(p.Amount), user: p.User || '' }));
             return out;
         },
@@ -604,15 +636,16 @@
         },
         get dash() {
             const { from, to } = this.filterDate;
-            let sales = 0, profit = 0, invoices = 0, walletProfit = 0, expenses = 0;
+            let sales = 0, profit = 0, invoices = 0, walletProfit = 0, expenses = 0, returns = 0;
+            this.returnsInRange(from, to).forEach(r => { returns += U.num(r.Total); sales -= U.num(r.Total); profit -= U.num(r.Total) - U.num(r.Cost); });
             (this.data.Sales || []).forEach(s => {
-                if (!U.inRange(s.Date, from, to)) return;
+                if (!U.inRange(s.Date, from, to) || !this.inBranch(s)) return;
                 invoices++; sales += U.num(s.Total);
                 this.saleItems(s).forEach(it => { const inv = this.invByCode(it.code); profit += (U.num(it.price) - (inv ? U.num(inv.Cost_Price) : 0)) * U.num(it.qty); });
             });
-            (this.data.Wallets || []).forEach(w => { if (U.inRange(w.Date, from, to)) walletProfit += U.num(w.Profit_Margin || w.profit); });
-            (this.data.Expenses || []).forEach(e => { if (U.inRange(e.Date, from, to)) expenses += U.num(e.Amount); });
-            return { sales, profit: profit + walletProfit, walletProfit, invoices, expenses };
+            (this.data.Wallets || []).forEach(w => { if (U.inRange(w.Date, from, to) && this.inBranch(w)) walletProfit += U.num(w.Profit_Margin || w.profit); });
+            (this.data.Expenses || []).forEach(e => { if (U.inRange(e.Date, from, to) && this.inBranch(e)) expenses += U.num(e.Amount); });
+            return { sales, profit: profit + walletProfit, walletProfit, invoices, expenses, returns };
         },
         getLast7DaysSales() {
             const days = []; let max = 0;
@@ -651,11 +684,12 @@
             const { from, to } = this.report;
             let totalSales = 0, totalCost = 0, totalExpenses = 0, walletProfit = 0;
             const cats = {}, prods = {}, days = {}, pay = {};
-            (this.data.Expenses || []).forEach(e => { if (U.inRange(e.Date, from, to)) totalExpenses += U.num(e.Amount); });
-            (this.data.Wallets || []).forEach(w => { if (U.inRange(w.Date, from, to)) walletProfit += U.num(w.Profit_Margin || w.profit); });
-            let invoices = 0;
+            (this.data.Expenses || []).forEach(e => { if (U.inRange(e.Date, from, to) && this.inBranch(e)) totalExpenses += U.num(e.Amount); });
+            (this.data.Wallets || []).forEach(w => { if (U.inRange(w.Date, from, to) && this.inBranch(w)) walletProfit += U.num(w.Profit_Margin || w.profit); });
+            let invoices = 0, totalReturns = 0, returnsCost = 0;
+            this.returnsInRange(from, to).forEach(r => { totalReturns += U.num(r.Total); returnsCost += U.num(r.Cost); });
             (this.data.Sales || []).forEach(s => {
-                if (!U.inRange(s.Date, from, to)) return;
+                if (!U.inRange(s.Date, from, to) || !this.inBranch(s)) return;
                 invoices++;
                 let invCost = 0;
                 this.saleItems(s).forEach(it => {
@@ -682,8 +716,9 @@
             const prodArray = Object.values(prods).sort((a, b) => b.qty - a.qty);
             const dayArray = Object.values(days).sort((a, b) => a.name.localeCompare(b.name));
             const maxDay = Math.max(1, ...dayArray.map(d => d.sales));
+            totalSales -= totalReturns; totalCost -= returnsCost;
             return {
-                totalSales, totalCost, totalExpenses, walletProfit, invoices,
+                totalSales, totalCost, totalExpenses, walletProfit, invoices, totalReturns,
                 grossProfit: totalSales - totalCost,
                 netProfit: totalSales - totalCost - totalExpenses + walletProfit,
                 catArray, topProducts: prodArray.slice(0, 10), prodArray,

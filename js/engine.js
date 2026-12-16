@@ -34,7 +34,9 @@
                     sort: a.defaultSort ? { ...a.defaultSort } : null,
                     page: 0,
                     open: {},
-                    selected: {}
+                    selected: {},
+                    graph: { type: 'bar', measure: '__count', groupBy: '' },
+                    pivot: { row: '', col: '', measure: '__count' }
                 };
             });
             this.searchStates = states;
@@ -167,11 +169,11 @@
         get processed() {
             const a = this.ca, st = this.cs;
             if (!a || !st) return { rows: [], groups: null, total: 0, offset: 0, limit: LIMIT, all: [] };
-            const sig = JSON.stringify([this.dataVersion, this.currentStore, st.query, st.terms, st.filters, st.groupBy, st.sort, st.page, a.sig ? a.sig() : 0]);
+            const sig = JSON.stringify([this.dataVersion, this.currentStore, this.branchFilter, st.query, st.terms, st.filters, st.groupBy, st.sort, st.page, a.sig ? a.sig() : 0]);
             const m = memo.get(a.id);
             if (m && m.sig === sig) return m.val;
 
-            let recs = a.records() || [];
+            let recs = (a.records() || []).filter(r => this.inBranch(r));
             // free text (committed terms AND live query)
             const terms = [...st.terms, st.query].map(t => U.norm(t.trim())).filter(Boolean);
             if (terms.length) {
@@ -240,6 +242,114 @@
             link.click();
             setTimeout(() => URL.revokeObjectURL(link.href), 2000);
             this.showToast('تم تصدير ' + rows.length + ' سجل');
+        },
+
+        // ---------- Graph & pivot (analysis views) ----------
+        measures(a) {
+            return [{ key: '__count', label: 'العدد', type: 'number' }].concat(this.visibleColumns(a).filter(c => c.sum && this.isNumCol(c)));
+        },
+        _measureVal(a, key, rows) {
+            if (key === '__count') return rows.length;
+            const col = (a.columns || []).find(c => c.key === key);
+            return col ? this.colSum(col, rows) : 0;
+        },
+        fmtMeasure(a, key, v) {
+            const col = key === '__count' ? null : (a.columns || []).find(c => c.key === key);
+            return col && col.type === 'money' ? U.money(v) : U.int(v);
+        },
+        _groupRows(a, gbId, rows) {
+            const gb = (a.groupBys || []).find(g => g.id === gbId);
+            const map = new Map();
+            if (!gb) { map.set('الإجمالي', rows); return { map, gb: null }; }
+            rows.forEach(r => { let k; try { k = String(gb.fn(r) ?? 'غير محدد') || 'غير محدد'; } catch (e) { k = 'غير محدد'; } if (!map.has(k)) map.set(k, []); map.get(k).push(r); });
+            return { map, gb };
+        },
+        get graphData() {
+            const a = this.ca, st = this.cs;
+            if (!a || !st || st.view !== 'graph') return null;
+            const gbId = st.graph.groupBy || st.groupBy[0] || ((a.groupBys || [])[0] || {}).id;
+            const { map, gb } = this._groupRows(a, gbId, this.processed.all);
+            let items = Array.from(map.entries()).map(([label, rows]) => ({ label, value: this._measureVal(a, st.graph.measure, rows) }));
+            const chrono = gb && (gb.sortDesc || /day|month|date/.test(gb.id));
+            if (chrono) items.sort((x, y) => x.label.localeCompare(y.label));
+            else items.sort((x, y) => y.value - x.value);
+            if (!chrono && items.length > 15) {
+                const rest = items.slice(14);
+                items = items.slice(0, 14).concat([{ label: 'أخرى (' + rest.length + ')', value: U.sum(rest, i => i.value) }]);
+            }
+            const max = Math.max(1, ...items.map(i => Math.abs(i.value)));
+            const total = U.sum(items, i => i.value);
+            items.forEach((it, i) => { it.pct = Math.abs(it.value) / max * 100; it.share = total ? it.value / total * 100 : 0; it.color = U.colorFor(it.label + i); });
+            return { items, max, total, gbId, measure: st.graph.measure };
+        },
+        /** SVG for line & pie charts (bar chart is rendered with HTML/CSS). */
+        graphSvg() {
+            const g = this.graphData, st = this.cs;
+            if (!g || !g.items.length) return '';
+            if (st.graph.type === 'pie') {
+                const pos = g.items.filter(i => i.value > 0);
+                const tot = U.sum(pos, i => i.value) || 1;
+                let ang = -Math.PI / 2, out = '';
+                pos.forEach(it => {
+                    const a2 = ang + it.value / tot * Math.PI * 2;
+                    const large = a2 - ang > Math.PI ? 1 : 0;
+                    const p = (r, t) => (100 + r * Math.cos(t)).toFixed(2) + ' ' + (100 + r * Math.sin(t)).toFixed(2);
+                    if (pos.length === 1) out += '<circle cx="100" cy="100" r="90" fill="' + it.color + '"/><circle cx="100" cy="100" r="50" style="fill:var(--o-view-bg)"/>';
+                    else out += '<path d="M ' + p(90, ang) + ' A 90 90 0 ' + large + ' 1 ' + p(90, a2) + ' L ' + p(50, a2) + ' A 50 50 0 ' + large + ' 0 ' + p(50, ang) + ' Z" fill="' + it.color + '"><title>' + U.esc(it.label) + '</title></path>';
+                    ang = a2;
+                });
+                return '<svg viewBox="0 0 200 200" class="o-graph-pie">' + out + '</svg>';
+            }
+            // line
+            const W = 600, H = 240, pad = 30, n = g.items.length;
+            const min = Math.min(0, ...g.items.map(i => i.value));
+            const max = Math.max(1, ...g.items.map(i => i.value));
+            const x = i => pad + (n === 1 ? (W - 2 * pad) / 2 : i * (W - 2 * pad) / (n - 1));
+            const y = v => H - pad - (v - min) / (max - min || 1) * (H - 2 * pad);
+            const pts = g.items.map((it, i) => x(i).toFixed(1) + ',' + y(it.value).toFixed(1)).join(' ');
+            let grid = '';
+            for (let k = 0; k <= 4; k++) { const yy = pad + k * (H - 2 * pad) / 4; grid += '<line x1="' + pad + '" x2="' + (W - pad) + '" y1="' + yy + '" y2="' + yy + '" class="o-graph-grid"/>'; }
+            const dots = g.items.map((it, i) => '<circle cx="' + x(i).toFixed(1) + '" cy="' + y(it.value).toFixed(1) + '" r="4"><title>' + U.esc(it.label + ': ' + this.fmtMeasure(this.ca, g.measure, it.value)) + '</title></circle>').join('');
+            const labels = g.items.map((it, i) => (n <= 12 || i % Math.ceil(n / 12) === 0) ? '<text x="' + x(i).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle">' + U.esc(String(it.label).slice(-10)) + '</text>' : '').join('');
+            return '<svg viewBox="0 0 ' + W + ' ' + H + '" class="o-graph-line">' + grid + '<polygon points="' + x(0).toFixed(1) + ',' + y(min).toFixed(1) + ' ' + pts + ' ' + x(n - 1).toFixed(1) + ',' + y(min).toFixed(1) + '" class="o-graph-area"/><polyline points="' + pts + '" class="o-graph-stroke"/>' + dots + labels + '</svg>';
+        },
+        get pivotData() {
+            const a = this.ca, st = this.cs;
+            if (!a || !st || st.view !== 'pivot') return null;
+            const rowId = st.pivot.row || st.groupBy[0] || ((a.groupBys || [])[0] || {}).id;
+            const colId = st.pivot.col && st.pivot.col !== rowId ? st.pivot.col : '';
+            const m = st.pivot.measure;
+            const all = this.processed.all;
+            const { map: rowMap, gb: rgb } = this._groupRows(a, rowId, all);
+            const colKeys = colId ? Array.from(this._groupRows(a, colId, all).map.keys()) : [];
+            const cgb = (a.groupBys || []).find(g => g.id === colId);
+            if (cgb && (cgb.sortDesc || /day|month/.test(cgb.id))) colKeys.sort(); else colKeys.sort((x, y) => x.localeCompare(y, 'ar'));
+            const cols = colKeys.slice(0, 24);
+            const rows = Array.from(rowMap.entries()).map(([label, recs]) => {
+                const cells = cols.map(ck => this._measureVal(a, m, this._groupRows(a, colId, recs).map.get(ck) || []));
+                return { label, cells, total: this._measureVal(a, m, recs), count: recs.length };
+            });
+            if (rgb && (rgb.sortDesc || /day|month/.test(rgb.id))) rows.sort((x, y) => y.label.localeCompare(x.label)); else rows.sort((x, y) => y.total - x.total);
+            const colTotals = cols.map((ck, i) => U.sum(rows, r => r.cells[i]));
+            return { rowId, colId, cols, rows, colTotals, total: this._measureVal(a, m, all), measure: m };
+        },
+        exportPivotCsv() {
+            const p = this.pivotData, a = this.ca; if (!p) return;
+            const esc = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+            const lines = [[''].concat(p.cols, ['الإجمالي']).map(esc).join(',')];
+            p.rows.forEach(r => lines.push([r.label].concat(r.cells, [r.total]).map(esc).join(',')));
+            lines.push(['الإجمالي'].concat(p.colTotals, [p.total]).map(esc).join(','));
+            const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = a.title + ' - محوري ' + U.today() + '.csv';
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+        },
+        drillGroup(label, gbId) {
+            const a = this.ca, st = this.cs;
+            if (!a || !gbId) return;
+            st.groupBy = [gbId]; st.open = { [label]: true }; st.view = 'list'; st.page = 0;
         },
 
         openRecord(r) { const a = this.ca; if (a && a.open) a.open(r); },
