@@ -38,9 +38,58 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Business data: any active staff member.
+    // ---------------------------------------------------------------- business data
+    // Nothing is ever deleted: mistakes are corrected by a reversing entry (void, return, reversal).
+
+    function changes(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
+    // a sequential number is written once, by whoever is online first
+    function numbering() { return changes(['Doc_No']) && !('Doc_No' in resource.data); }
+
+    // Ledgers: appended by staff, changed afterwards only by an administrator (void / reversal).
     match /{table}/{id} {
-      allow read, write: if active() && !(table in ['Users', 'Audit', 'meta']);
+      allow read: if active() && (table in ['Sales', 'Returns', 'Purchases', 'Expenses', 'Wallets', 'InstPayments',
+                                           'SupplierPayments', 'WalletChecks', 'StockCounts', 'Transfers', 'MaintLog']);
+      allow create: if active() && (table in ['Sales', 'Returns', 'Purchases', 'Expenses', 'Wallets', 'InstPayments',
+                                             'SupplierPayments', 'WalletChecks', 'StockCounts', 'Transfers', 'MaintLog']);
+      allow update: if (table in ['Sales', 'Returns', 'Purchases', 'Expenses', 'Wallets', 'InstPayments',
+                                  'SupplierPayments', 'WalletChecks', 'StockCounts', 'Transfers', 'MaintLog'])
+                    && (admin() || (active() && numbering()));
+    }
+
+    // Products: prices and costs by administrators; staff movements change the quantity only.
+    match /Inventory/{id} {
+      allow read: if active();
+      allow create: if admin();
+      allow update: if admin() || (active() && changes(['Stock']));
+    }
+
+    // Wallet accounts (limits, fees): administrators; staff may record a reconciliation.
+    match /WalletAccounts/{id} {
+      allow read: if active();
+      allow create: if admin();
+      allow update: if admin() || (active() && changes(['Name', 'Last_Check', 'Last_Actual']));
+    }
+
+    // Settings and configuration: administrators; staff move the cash drawer only.
+    match /Settings/{id} {
+      allow read: if active();
+      allow create, update: if admin() || (active() && id == 'Shop_Cash');
+    }
+    match /Config/{id} {
+      allow read: if active();
+      allow create, update: if admin();
+    }
+
+    // Number series (written inside a transaction by the app).
+    match /Counters/{id} {
+      allow read: if active();
+      allow create, update: if active();
+    }
+
+    // Working records shared by all staff.
+    match /{table}/{id} {
+      allow read, create, update: if active() && (table in ['Maintenance', 'Customers', 'Installments', 'Suppliers', 'Serials',
+                                                           'Shifts', 'BranchStock', 'ProductExtras']);
     }
   }
 }

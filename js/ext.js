@@ -207,7 +207,9 @@
             }
             return retCache.byInv;
         },
-        returnsFor(s) { return s ? (this._retIndex().get(String(this.saleRef(s))) || []) : []; },
+        returnsFor(s) { return s ? (this._retIndex().get(String(this.saleKey(s))) || []) : []; },
+        /** Shown number of an invoice from its internal key. */
+        invoiceNo(key) { if (!key) return ''; const s = (this.data.Sales || []).find(x => this.saleKey(x) == key) || (this.data.VoidedSales || []).find(x => this.saleKey(x) == key); return s ? this.saleRef(s) : key; },
         returnedQty(s, code) {
             return U.sum(this.returnsFor(s), r => U.sum(U.parseJSON(r.Items_JSON, []) || [], it => String(it.code) === String(code) ? it.qty : 0));
         },
@@ -221,7 +223,7 @@
             if (!lines.some(l => l.max > 0)) return this.showToast('تم إرجاع كل أصناف هذه الفاتورة بالفعل', 'warning');
             const due = this.saleDue(s);
             this.openForm('return', null, {
-                _key: null, invoiceId: this.saleRef(s), customer: s.Customer || '', saleType: s.Payment_Type,
+                _key: null, invoiceId: this.saleKey(s), customer: s.Customer || '', saleType: s.Payment_Type,
                 lines, refundMethod: due > 0 ? 'Debt' : (s.Payment_Type === 'Wallet' ? 'Wallet' : 'Cash'), walletName: s.Wallet_Name || '',
                 reason: '', exchange
             }, exchange ? 'استبدال - ' + this.saleRef(s) : 'مرتجع - ' + this.saleRef(s));
@@ -484,8 +486,8 @@
                 if (paid) rows.push({ date: s.Date, label: 'مدفوع مع الفاتورة', debit: 0, credit: paid });
             });
             (this.data.Installments || []).filter(c => c.Customer === name).forEach(c => {
-                const linked = (this.data.Sales || []).some(s => s.Customer === name && this.saleRef(s) == c.Invoice_ID);
-                const sale = linked ? (this.data.Sales || []).find(s => this.saleRef(s) == c.Invoice_ID) : null;
+                const linked = (this.data.Sales || []).some(s => s.Customer === name && this.saleKey(s) == c.Invoice_ID);
+                const sale = linked ? (this.data.Sales || []).find(s => this.saleKey(s) == c.Invoice_ID) : null;
                 if (sale) {
                     // the installment invoice total is a debit; down payment + collected installments are credits
                     rows.push({ date: sale.Date, label: 'مقدم عقد ' + c.ID, debit: 0, credit: this.salePaid(sale) });
@@ -511,14 +513,15 @@
             return Array.from(by.values()).sort((a, b) => a.date.localeCompare(b.date));
         },
         reminderText(x) { return this.fillTpl('reminder', { name: x.customer, amount: U.money(x.amount), date: U.date(x.date), count: x.count }); },
-        tplForm: { reminder: '', ready: '', statement: '', shop: '', creditDefault: '' },
-        loadTplForm() { this.tplForm = { reminder: this.tpl('reminder'), ready: this.tpl('ready'), statement: this.tpl('statement'), shop: this.shopName, creditDefault: this.cfg('credit_default', '') }; },
+        tplForm: { reminder: '', ready: '', statement: '', shop: '', creditDefault: '', negative: false },
+        loadTplForm() { this.tplForm = { reminder: this.tpl('reminder'), ready: this.tpl('ready'), statement: this.tpl('statement'), shop: this.shopName, creditDefault: this.cfg('credit_default', ''), negative: [true, 'true', 1, '1'].includes(this.cfg('allow_negative_stock', false)) }; },
         async saveTemplates() {
             const f = this.tplForm;
             await this.setCfg('tpl_reminder', f.reminder);
             await this.setCfg('tpl_ready', f.ready);
             await this.setCfg('tpl_statement', f.statement);
             await this.setCfg('shop_name', f.shop);
+            await this.setCfg('allow_negative_stock', !!f.negative);
             await this.setCfg('credit_default', f.creditDefault === '' ? '' : U.num(f.creditDefault), 'تم حفظ الإعدادات');
         },
 

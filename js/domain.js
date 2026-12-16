@@ -42,13 +42,13 @@
             const f = this.forms[entry.form] || {};
             switch (entry.form) {
                 case 'product': return entry.key ? (rec ? rec.Product_Name : entry.key) : 'جديد';
-                case 'sale': return 'فاتورة ' + entry.key;
+                case 'sale': return 'فاتورة ' + (rec ? this.saleRef(rec) : entry.key);
                 case 'maintenance': return entry.key ? (rec ? (rec.Client_Name || '') + ' - ' + (rec.Phone_Type || '') : entry.key) : 'استلام جديد';
                 case 'contract': return entry.key ? 'عقد ' + entry.key : 'عقد جديد';
                 case 'customer': return entry.key;
                 case 'supplier': return rec ? rec.Name : entry.key;
                 case 'wallet': return entry.key;
-                case 'purchase': return entry.key ? 'فاتورة مشتريات ' + entry.key : 'فاتورة مشتريات جديدة';
+                case 'purchase': return entry.key ? 'فاتورة مشتريات ' + ((rec && rec.Doc_No) || entry.key) : 'فاتورة مشتريات جديدة';
                 default: return this.extFormTitle(entry) || f.title || '';
             }
         },
@@ -58,7 +58,7 @@
             const byKey = (arr, form) => (arr || []).find(r => this.recKey(form, r) == k);
             switch (entry.form) {
                 case 'product': return this.invByCode(k);
-                case 'sale': return byKey(this.data.Sales, 'sale');
+                case 'sale': return byKey(this.data.Sales, 'sale') || byKey(this.data.VoidedSales, 'sale');
                 case 'maintenance': return byKey(this.data.Maintenance, 'maintenance');
                 case 'contract': return (this.data.Installments || []).find(c => c.ID == k);
                 case 'customer': return this.customers.find(c => c.name === k);
@@ -134,12 +134,11 @@
         productStats(code) {
             let qty = 0, revenue = 0, profit = 0; const lines = [];
             const item = this.invByCode(code);
-            const cost = item ? U.num(item.Cost_Price) : 0;
             (this.data.Sales || []).forEach(s => {
                 this.saleItems(s).forEach(it => {
                     if (String(it.code) === String(code)) {
                         qty += U.num(it.qty); revenue += U.num(it.price) * U.num(it.qty);
-                        profit += (U.num(it.price) - cost) * U.num(it.qty);
+                        profit += (U.num(it.price) - this.lineCost(it)) * U.num(it.qty);
                         lines.push({ date: s.Date, qty: it.qty, price: it.price, customer: s.Customer || 'عميل نقدي', user: s.User || s.auditUser || '', sale: s });
                     }
                 });
@@ -172,14 +171,29 @@
         saleItems(s) { return U.parseJSON(s && s.Items_JSON, []) || []; },
         salePaid(s) { return U.num(s.Paid !== undefined && s.Paid !== '' ? s.Paid : s.Total); },
         saleDue(s) { return (s.Payment_Type === 'Credit') ? Math.max(0, U.num(s.Total) - this.salePaid(s)) : 0; },
-        saleRef(s) { return s.Invoice_ID || s.ID || ('#' + (s._i + 1)); },
+        /** Internal key of an invoice (links returns, contracts, serials). */
+        saleKey(s) { return s.Invoice_ID || s.ID || ('#' + (s._i + 1)); },
+        /** Number shown to people: the sequential number once the server gave one. */
+        saleRef(s) { return s.Doc_No || this.saleKey(s); },
+        docRef(r) { return r.Doc_No || r.ID || r.Invoice_ID || ('#' + (r._i + 1)); },
+        /** Unit cost of a sold line: the cost saved at the time of sale (older invoices: today's cost). */
+        lineCost(it) { if (it.cost !== undefined && it.cost !== '') return U.num(it.cost); const inv = this.invByCode(it.code); return inv ? U.num(inv.Cost_Price) : 0; },
         payBadge(t) { return { text: PAY_LABELS[t] || t || '—', cls: PAY_BADGES[t] || '' }; },
         get todaySalesInvoices() { const t = U.today(); return (this.data.Sales || []).filter(s => U.toDayKey(s.Date) === t).reverse(); },
         openSale(s) { this.openForm('sale', s, { _key: this.recKey('sale', s), tab: 'lines' }); },
         saleCost(s) {
-            return U.sum(this.saleItems(s), it => { const inv = this.invByCode(it.code); return (inv ? U.num(inv.Cost_Price) : 0) * U.num(it.qty); });
+            return U.sum(this.saleItems(s), it => this.lineCost(it) * U.num(it.qty));
         },
         printPage() { window.print(); },
+        voidSale(s) {
+            if (!this.isAdmin || !s || s.Voided) return;
+            if (this.returnsFor(s).length) return this.showToast('على الفاتورة مرتجعات: استخدم المرتجع بدلاً من الإلغاء', 'error');
+            this.showConfirm('إلغاء الفاتورة ' + this.saleRef(s) + '؟ سيُعاد المخزون ويُرد المبلغ من الدرج أو المحفظة، وتبقى الفاتورة في سجل الفواتير الملغاة.', async () => {
+                const reason = (window.prompt('سبب الإلغاء (اختياري):') || '').trim();
+                const ok = await this.apiWrite('voidSale', { id: this.saleKey(s), reason }, 'تم إلغاء الفاتورة', 'تعذر إلغاء الفاتورة');
+                if (ok) this.goBack();
+            });
+        },
 
         // =================================================================
         // POS
@@ -201,9 +215,12 @@
         get cartCount() { return this.cart.reduce((s, i) => s + U.num(i.qty), 0); },
         addToCart(item) {
             const avail = this.availableQty(item);
-            if (avail <= 0) return this.showToast(U.num(item.Stock) > 0 ? 'المنتج غير متوفر في فرع ' + this.currentStore : 'عذراً، هذا المنتج غير متوفر حالياً بالمخزون', 'error');
             const inCart = U.sum(this.cart.filter(c => c.code === item.Code), c => c.qty);
-            if (inCart >= avail) return this.showToast('الكمية المطلوبة تتجاوز المخزون المتاح', 'warning');
+            // selling below zero: allowed by the setting, or for an administrator (who confirms at checkout)
+            const negOk = this.isAdmin || [true, 'true', 1, '1'].includes(this.cfg('allow_negative_stock', false));
+            if (avail <= 0 && !negOk) return this.showToast(U.num(item.Stock) > 0 ? 'المنتج غير متوفر في فرع ' + this.currentStore : 'عذراً، هذا المنتج غير متوفر حالياً بالمخزون', 'error');
+            if (inCart >= avail && !negOk) return this.showToast('الكمية المطلوبة تتجاوز المخزون المتاح', 'warning');
+            if (inCart >= avail) this.showToast('تنبيه: الكمية تتجاوز المخزون المتاح (' + Math.max(0, avail) + ')', 'warning');
             const tracked = this.isTracked(item);
             const idx = tracked ? -1 : this.cart.findIndex(c => c.code === item.Code);
             if (idx >= 0) {
@@ -248,7 +265,7 @@
             const v = this.pos.buffer === '' ? 0 : Number(this.pos.buffer);
             if (this.pos.mode === 'qty') {
                 if (line.tracked && v > 1) { this.pos.buffer = '1'; line.qty = 1; return this.showToast('الأجهزة ذات الرقم التسلسلي تُضاف كل جهاز في سطر', 'warning'); }
-                if (v > U.num(line.max)) { this.showToast('الكمية تتجاوز المخزون المتاح (' + line.max + ')', 'warning'); this.pos.buffer = String(line.max); line.qty = U.num(line.max); return; }
+                if (v > U.num(line.max) && !(this.isAdmin || [true, 'true', 1, '1'].includes(this.cfg('allow_negative_stock', false)))) { this.showToast('الكمية تتجاوز المخزون المتاح (' + line.max + ')', 'warning'); this.pos.buffer = String(line.max); line.qty = U.num(line.max); return; }
                 line.qty = v;
             } else line.price = v;
         },
@@ -301,10 +318,13 @@
                     return this.showConfirm(msg + '. اعتماد البيع رغم ذلك؟', () => { this._creditOk = true; this.confirmSale().finally(() => { this._creditOk = false; }); });
                 }
             }
-            const payload = { items: this.cart.map(l => { const o = { code: l.code, name: l.name, price: l.price, qty: l.qty, max: l.max }; if (l.tracked) { o.serial = l.serial; o.warrantyMonths = l.warrantyMonths; } return o; }), total: this.cartTotal, checkoutDetails: c };
+            const payload = { items: this.cart.map(l => { const o = { code: l.code, name: l.name, price: l.price, qty: l.qty, max: l.max }; if (l.tracked) { o.serial = l.serial; o.warrantyMonths = l.warrantyMonths; } return o; }), total: this.cartTotal, checkoutDetails: c, override: !!this._stockOk };
             const res = await this.callApi('processSale', payload);
+            if (res && !res.success && res.stock && this.isAdmin && !this._stockOk) {
+                return this.showConfirm(res.error + '. البيع رغم ذلك (يصبح الرصيد بالسالب)؟', () => { this._stockOk = true; this.confirmSale().finally(() => { this._stockOk = false; }); });
+            }
             if (res && res.success) {
-                this.pos.lastOrder = { lines: U.clone(this.cart), total: this.cartTotal, checkout: U.clone(c), date: new Date().toISOString(), ref: res.invoiceId || res.id || '', offline: !!res.queued, exchangeCredit: U.num(this.pos.exchangeCredit) };
+                this.pos.lastOrder = { lines: U.clone(this.cart), total: this.cartTotal, checkout: U.clone(c), date: new Date().toISOString(), ref: res.docNo || res.invoiceId || res.id || '', offline: !!res.queued, exchangeCredit: U.num(this.pos.exchangeCredit) };
                 this.cart = []; this.pos.selected = -1; this.pos.exchangeCredit = 0;
                 this.checkout.customer = '';
                 this.pos.screen = 'receipt';
@@ -603,7 +623,7 @@
             (this.data.Sales || []).forEach(s => {
                 if (!U.inRange(s.Date, from, to) || !this.inBranch(s)) return;
                 invoices++; sales += U.num(s.Total);
-                this.saleItems(s).forEach(it => { const inv = this.invByCode(it.code); profit += (U.num(it.price) - (inv ? U.num(inv.Cost_Price) : 0)) * U.num(it.qty); });
+                this.saleItems(s).forEach(it => { profit += (U.num(it.price) - this.lineCost(it)) * U.num(it.qty); });
             });
             (this.data.Wallets || []).forEach(w => { if (U.inRange(w.Date, from, to) && this.inBranch(w)) walletProfit += U.num(w.Profit_Margin || w.profit); });
             (this.data.Expenses || []).forEach(e => { if (U.inRange(e.Date, from, to) && this.inBranch(e)) expenses += U.num(e.Amount); });
@@ -656,7 +676,7 @@
                 let invCost = 0;
                 this.saleItems(s).forEach(it => {
                     const inv = this.invByCode(it.code);
-                    const unitCost = inv ? U.num(inv.Cost_Price) : 0;
+                    const unitCost = this.lineCost(it);
                     const cat = inv ? (inv.Category || 'غير مصنف') : 'غير مصنف';
                     const name = inv ? inv.Product_Name : (it.name || it.code);
                     const lineCost = unitCost * U.num(it.qty), lineSales = U.num(it.price) * U.num(it.qty);

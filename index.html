@@ -15,22 +15,22 @@
     <link rel="icon" href="icon-192.png">
     <link rel="apple-touch-icon" href="icon-192.png">
     <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
-    <link rel="stylesheet" href="css/odoo.css?v=8.1.1">
+    <link rel="stylesheet" href="css/odoo.css?v=8.2.0">
     <script src="vendor/html5-qrcode.min.js" defer></script>
     <script src="vendor/firebase/firebase-app-compat.js"></script>
     <script src="vendor/firebase/firebase-auth-compat.js"></script>
     <script src="vendor/firebase/firebase-firestore-compat.js"></script>
-    <script src="js/firebase-config.js?v=8.1.1"></script>
-    <script src="js/util.js?v=8.1.1"></script>
-    <script src="js/wallet-calc.js?v=8.1.1"></script>
-    <script src="js/server.js?v=8.1.1"></script>
-    <script src="js/core.js?v=8.1.1"></script>
-    <script src="js/engine.js?v=8.1.1"></script>
-    <script src="js/domain.js?v=8.1.1"></script>
-    <script src="js/ext.js?v=8.1.1"></script>
-    <script src="js/wallets.js?v=8.1.1"></script>
-    <script src="js/registry.js?v=8.1.1"></script>
-    <script src="js/main.js?v=8.1.1"></script>
+    <script src="js/firebase-config.js?v=8.2.0"></script>
+    <script src="js/util.js?v=8.2.0"></script>
+    <script src="js/wallet-calc.js?v=8.2.0"></script>
+    <script src="js/server.js?v=8.2.0"></script>
+    <script src="js/core.js?v=8.2.0"></script>
+    <script src="js/engine.js?v=8.2.0"></script>
+    <script src="js/domain.js?v=8.2.0"></script>
+    <script src="js/ext.js?v=8.2.0"></script>
+    <script src="js/wallets.js?v=8.2.0"></script>
+    <script src="js/registry.js?v=8.2.0"></script>
+    <script src="js/main.js?v=8.2.0"></script>
     <script src="vendor/alpine.min.js" defer></script>
 </head>
 
@@ -85,7 +85,7 @@
                         <button class="o-nav-btn d-md-none" @click="openDialog('drawer')" x-show="currentApp.menus.length > 1"><i class="fa-solid fa-bars"></i></button>
                         <button class="o-nav-btn o-nav-brand" @click="doAction(currentApp.menus[0].action)" x-text="currentApp.name"></button>
                         <div class="o-menu-sections">
-                            <template x-for="m in currentApp.menus" :key="m.action">
+                            <template x-for="m in currentApp.menus.filter(m => !m.admin || isAdmin)" :key="m.action">
                                 <button class="o-nav-btn" :class="nav.stack[0] && nav.stack[0].action === m.action ? 'active' : ''" @click="doAction(m.action)" x-text="m.label"></button>
                             </template>
                         </div>
@@ -1080,6 +1080,7 @@
                                             <div x-init="loadTplForm()">
                                                 <div class="o-field-row"><label class="o-field-label">اسم المحل</label><div class="o-field-value"><input class="o-input" x-model="tplForm.shop"></div></div>
                                                 <div class="o-field-row"><label class="o-field-label">حد الائتمان الافتراضي</label><div class="o-field-value"><input type="number" min="0" class="o-input" x-model="tplForm.creditDefault" placeholder="0 = بدون حد"></div></div>
+                                                <div class="o-field-row"><label class="o-field-label">البيع بالسالب</label><div class="o-field-value"><label class="d-flex align-items-center gap-2"><input type="checkbox" class="o-check" x-model="tplForm.negative"> السماح ببيع كمية أكبر من المخزون (بدون تفعيله يلزم تأكيد المدير لكل حالة)</label></div></div>
                                                 <div class="o-field-row"><label class="o-field-label">تذكير الأقساط</label><div class="o-field-value"><textarea class="o-textarea" rows="2" x-model="tplForm.reminder"></textarea></div></div>
                                                 <div class="o-field-row"><label class="o-field-label">جهاز جاهز (صيانة)</label><div class="o-field-value"><textarea class="o-textarea" rows="2" x-model="tplForm.ready"></textarea></div></div>
                                                 <div class="o-field-row"><label class="o-field-label">رصيد العميل</label><div class="o-field-value"><textarea class="o-textarea" rows="2" x-model="tplForm.statement"></textarea></div></div>
@@ -1231,20 +1232,23 @@
                                             <div class="o-statusbar-buttons">
                                                 <a class="btn btn-success btn-sm" x-show="customerPhone(cr.Customer)" :href="'https://wa.me/' + U.phoneForWa(customerPhone(cr.Customer)) + '?text=' + encodeURIComponent('فاتورة رقم ' + saleRef(cr) + ' بإجمالي ' + U.money(cr.Total) + ' - شكراً لتعاملكم معنا')" target="_blank"><i class="fa-brands fa-whatsapp"></i> إرسال</a>
                                                 <button class="btn btn-secondary btn-sm" @click="printPage()"><i class="fa-solid fa-print"></i> طباعة</button>
-                                                <button class="btn btn-secondary btn-sm" @click="openReturn(cr)"><i class="fa-solid fa-rotate-left"></i> مرتجع</button>
-                                                <button class="btn btn-secondary btn-sm" @click="openReturn(cr, true)"><i class="fa-solid fa-right-left"></i> استبدال</button>
+                                                <button class="btn btn-secondary btn-sm" x-show="!cr.Voided" @click="openReturn(cr)"><i class="fa-solid fa-rotate-left"></i> مرتجع</button>
+                                                <button class="btn btn-secondary btn-sm" x-show="!cr.Voided" @click="openReturn(cr, true)"><i class="fa-solid fa-right-left"></i> استبدال</button>
+                                                <button class="btn btn-secondary btn-sm text-danger" x-show="isAdmin && !cr.Voided" @click="voidSale(cr)"><i class="fa-solid fa-ban"></i> إلغاء الفاتورة</button>
                                             </div>
-                                            <div class="o-statusbar-status">
+                                            <div class="o-statusbar-status" x-show="!cr.Voided">
                                                 <span class="o-arrow-button" :class="saleDue(cr) > 0 ? 'current' : ''">غير مسددة</span>
                                                 <span class="o-arrow-button" :class="saleDue(cr) <= 0 ? 'current' : ''">مدفوعة</span>
                                             </div>
                                         </div>
                                         <div class="o-form-sheet-bg">
                                             <div class="o-form-sheet">
-                                                <span class="o-ribbon" x-show="saleDue(cr) <= 0">مدفوعة</span>
-                                                <span class="o-ribbon danger" x-show="saleDue(cr) > 0">آجل</span>
+                                                <span class="o-ribbon danger" x-show="cr.Voided">ملغاة</span>
+                                                <span class="o-ribbon" x-show="!cr.Voided && saleDue(cr) <= 0">مدفوعة</span>
+                                                <span class="o-ribbon danger" x-show="!cr.Voided && saleDue(cr) > 0">آجل</span>
                                                 <span class="o-ribbon warning" x-show="saleReturnTotal(cr) > 0" style="top:44px">مرتجع</span>
                                                 <div class="o-form-title"><label>فاتورة مبيعات</label><h1 x-text="saleRef(cr)"></h1></div>
+                                                <div class="o-alert danger mb-3" x-show="cr.Voided"><i class="fa-solid fa-ban"></i> ألغاها <b x-text="cr.Voided_By"></b> في <span x-text="U.datetime(cr.Voided_At)"></span><span x-show="cr.Void_Reason" x-text="' — ' + cr.Void_Reason"></span></div>
                                                 <div class="o-inner-group cols-2">
                                                     <div>
                                                         <div class="o-field-row"><span class="o-field-label">العميل</span>
@@ -1270,7 +1274,7 @@
                                                                             <span class="badge badge-warning" x-show="returnedQty(cr, it.code) > 0" x-text="'مرتجع ' + returnedQty(cr, it.code)"></span></td>
                                                                         <td class="o-num-cell" x-text="U.int(it.qty)"></td>
                                                                         <td class="o-num-cell" x-text="U.money(it.price)"></td>
-                                                                        <td class="o-num-cell text-muted" x-show="isAdmin" x-text="U.money((invByCode(it.code) || {}).Cost_Price)"></td>
+                                                                        <td class="o-num-cell text-muted" x-show="isAdmin" x-text="U.money(lineCost(it))"></td>
                                                                         <td class="o-num-cell fw-semibold" x-text="U.money(U.num(it.price) * U.num(it.qty))"></td>
                                                                     </tr>
                                                                 </template>
@@ -1289,7 +1293,7 @@
                                                             <div class="mt-3">
                                                                 <div class="o-separator">المرتجعات على هذه الفاتورة</div>
                                                                 <table class="o-x2many">
-                                                                    <tbody><template x-for="rt in returnsFor(cr)" :key="rt.ID"><tr class="cursor-pointer" @click="openReturnRec(rt)"><td class="fw-semibold" x-text="rt.ID"></td><td x-text="U.datetime(rt.Date)"></td><td x-text="REFUND_LABELS[rt.Refund_Method] || rt.Refund_Method"></td><td class="o-num-cell" x-text="U.money(rt.Total)"></td></tr></template></tbody>
+                                                                    <tbody><template x-for="rt in returnsFor(cr)" :key="rt.ID"><tr class="cursor-pointer" @click="openReturnRec(rt)"><td class="fw-semibold" x-text="docRef(rt)"></td><td x-text="U.datetime(rt.Date)"></td><td x-text="REFUND_LABELS[rt.Refund_Method] || rt.Refund_Method"></td><td class="o-num-cell" x-text="U.money(rt.Total)"></td></tr></template></tbody>
                                                                 </table>
                                                             </div>
                                                         </template>
@@ -1621,7 +1625,7 @@
                                             <div class="o-form-sheet-bg">
                                                 <div class="o-form-sheet">
                                                     <span class="o-ribbon" :class="cr.Payment_Type === 'Credit' ? 'danger' : ''" x-text="cr.Payment_Type === 'Credit' ? 'آجل' : 'مدفوعة'"></span>
-                                                    <div class="o-form-title"><label>فاتورة مشتريات</label><h1 x-text="cr.Invoice_ID || cr.ID || current.key"></h1></div>
+                                                    <div class="o-form-title"><label>فاتورة مشتريات</label><h1 x-text="cr.Doc_No || cr.Invoice_ID || cr.ID || current.key"></h1></div>
                                                     <div class="o-inner-group cols-2">
                                                         <div><div class="o-field-row"><span class="o-field-label">المورد</span><div class="o-field-value readonly" x-text="supplierName(cr)"></div></div></div>
                                                         <div><div class="o-field-row"><span class="o-field-label">التاريخ</span><div class="o-field-value readonly" x-text="U.date(cr.Date)"></div></div></div>
@@ -1832,10 +1836,10 @@
                                             <div class="o-form-sheet-bg">
                                                 <div class="o-form-sheet">
                                                     <span class="o-ribbon warning">مرتجع</span>
-                                                    <div class="o-form-title"><label>مرتجع مبيعات</label><h1 x-text="cr.ID"></h1></div>
+                                                    <div class="o-form-title"><label>مرتجع مبيعات</label><h1 x-text="docRef(cr)"></h1></div>
                                                     <div class="o-inner-group cols-2">
                                                         <div>
-                                                            <div class="o-field-row"><span class="o-field-label">الفاتورة</span><div class="o-field-value readonly"><a href="#" @click.prevent="(data.Sales || []).find(s => saleRef(s) == cr.Invoice_ID) && openSale((data.Sales || []).find(s => saleRef(s) == cr.Invoice_ID))" x-text="cr.Invoice_ID"></a></div></div>
+                                                            <div class="o-field-row"><span class="o-field-label">الفاتورة</span><div class="o-field-value readonly"><a href="#" @click.prevent="(data.Sales || []).find(s => saleKey(s) == cr.Invoice_ID) && openSale((data.Sales || []).find(s => saleKey(s) == cr.Invoice_ID))" x-text="invoiceNo(cr.Invoice_ID)"></a></div></div>
                                                             <div class="o-field-row"><span class="o-field-label">العميل</span><div class="o-field-value readonly" x-text="cr.Customer || 'عميل نقدي'"></div></div>
                                                             <div class="o-field-row"><span class="o-field-label">السبب</span><div class="o-field-value readonly" x-text="cr.Reason || '—'"></div></div>
                                                         </div>
@@ -2172,6 +2176,7 @@
                                 <p class="text-muted mb-3" x-text="U.money(pos.lastOrder.total)"></p>
                                 <div class="o-card o-card-body text-start" id="receipt">
                                     <div class="text-center fw-bold mb-1" x-text="shopName"></div>
+                                    <div class="text-center fw-semibold ltr" x-show="pos.lastOrder.ref" x-text="'فاتورة ' + pos.lastOrder.ref"></div>
                                     <div class="text-center small text-muted mb-2" x-text="U.datetime(pos.lastOrder.date) + ' • ' + currentStore"></div>
                                     <table class="o-x2many">
                                         <template x-for="(l, i) in pos.lastOrder.lines" :key="i">
@@ -2207,7 +2212,7 @@
                     <span class="o-app-icon" style="width:40px;height:40px;font-size:18px;border-radius:10px" :style="appIconStyle(currentApp)"><i class="fa-solid" :class="currentApp.icon"></i></span>
                     <b class="fs-5" x-text="currentApp.name"></b>
                 </div>
-                <template x-for="m in currentApp.menus" :key="m.action">
+                <template x-for="m in currentApp.menus.filter(m => !m.admin || isAdmin)" :key="m.action">
                     <button class="o-drawer-item" :class="nav.stack[0] && nav.stack[0].action === m.action ? 'active' : ''" @click="doAction(m.action)"><i class="fa-solid fa-angle-left"></i> <span x-text="m.label"></span></button>
                 </template>
                 <button class="o-drawer-item" @click="goHome()"><i class="fa-solid fa-table-cells"></i> كل التطبيقات</button>

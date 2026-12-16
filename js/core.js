@@ -2,8 +2,8 @@
    Core: state, embedded server bridge (Firebase), auth, live sync,
    navigation (with browser/Android back support), dialogs, notifications.
    ===================================================================== */
-const APP_VERSION = '8.1.1';
-const EMPTY_DATA = () => { const d = {}; Server.TABLES.forEach(t => { d[t] = []; }); return d; };
+const APP_VERSION = '8.2.0';
+const EMPTY_DATA = () => { const d = { VoidedSales: [] }; Server.TABLES.forEach(t => { d[t] = []; }); return d; };
 
 window.CoreMixin = {
     // ---------- State ----------
@@ -92,7 +92,12 @@ window.CoreMixin = {
 
     // ---------- Data (live: pushed by the server listeners) ----------
     onServerData(ev) {
-        this.data = Object.assign(EMPTY_DATA(), ev.tables);
+        const t = Object.assign(EMPTY_DATA(), ev.tables);
+        // voided invoices (and their installment contracts) are kept apart: no report or balance counts them
+        t.VoidedSales = t.Sales.filter(s => s.Voided);
+        if (t.VoidedSales.length) t.Sales = t.Sales.filter(s => !s.Voided);
+        if (t.Installments.some(c => c.Voided)) t.Installments = t.Installments.filter(c => !c.Voided);
+        this.data = t;
         const cash = (this.data.Settings || []).find(s => s.Key === 'Shop_Cash');
         this.shopCash = cash ? Number(cash.Value || 0) : 0;
         this.pendingSync = ev.pending;

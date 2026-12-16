@@ -43,7 +43,7 @@
     const dayKey = d => { const x = d instanceof Date ? d : new Date(d); return isNaN(x) ? '' : x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate()); };
     const sign = tx => IN_TYPES.includes(tx.Type) ? 1 : OUT_TYPES.includes(tx.Type) ? -1 : 0;
     const walletOf = tx => tx.Wallet_Name || tx.Name || '';
-    const countsForLimits = tx => !tx.Reversed && !NO_LIMIT_SERVICES.includes(tx.Service);
+    const countsForLimits = tx => !tx.Reversed && !NO_LIMIT_SERVICES.includes(tx.Service) && tx.Source !== 'void';
 
     /** Balance and limit usage of one wallet (txs = all wallet movements). */
     function usage(txs, name, now = new Date()) {
