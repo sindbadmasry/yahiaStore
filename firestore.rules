@@ -48,12 +48,22 @@ service cloud.firestore {
     // Ledgers: appended by staff, changed afterwards only by an administrator (void / reversal).
     match /{table}/{id} {
       allow read: if active() && (table in ['Sales', 'Returns', 'Purchases', 'Expenses', 'Wallets', 'InstPayments',
-                                           'SupplierPayments', 'WalletChecks', 'StockCounts', 'Transfers', 'MaintLog', 'PurchaseReturns']);
+                                           'SupplierPayments', 'WalletChecks', 'StockCounts', 'Transfers', 'MaintLog', 'PurchaseReturns',
+                                  'CustPayments', 'CashAdjustments']);
       allow create: if active() && (table in ['Sales', 'Returns', 'Purchases', 'Expenses', 'Wallets', 'InstPayments',
-                                             'SupplierPayments', 'WalletChecks', 'StockCounts', 'Transfers', 'MaintLog', 'PurchaseReturns']);
+                                             'SupplierPayments', 'WalletChecks', 'StockCounts', 'Transfers', 'MaintLog', 'PurchaseReturns',
+                                  'CustPayments', 'CashAdjustments']);
       allow update: if (table in ['Sales', 'Returns', 'Purchases', 'Expenses', 'Wallets', 'InstPayments',
-                                  'SupplierPayments', 'WalletChecks', 'StockCounts', 'Transfers', 'MaintLog', 'PurchaseReturns'])
+                                  'SupplierPayments', 'WalletChecks', 'StockCounts', 'Transfers', 'MaintLog', 'PurchaseReturns',
+                                  'CustPayments', 'CashAdjustments'])
                     && (admin() || (active() && numbering()));
+    }
+
+    // Accounting: manual journal entries and extra accounts are kept by administrators.
+    match /{table}/{id} {
+      allow read: if active() && (table in ['JournalEntries', 'Accounts']);
+      allow create: if admin() && (table in ['JournalEntries', 'Accounts']);
+      allow update: if (table in ['JournalEntries', 'Accounts']) && (admin() || (active() && table == 'JournalEntries' && numbering()));
     }
 
     // Products: prices and costs by administrators; staff movements change the quantity only.
@@ -89,7 +99,7 @@ service cloud.firestore {
     // Working records shared by all staff.
     match /{table}/{id} {
       allow read, create, update: if active() && (table in ['Maintenance', 'Customers', 'Installments', 'Suppliers', 'Serials',
-                                                           'Shifts', 'BranchStock', 'ProductExtras']);
+                                                           'Shifts', 'BranchStock', 'ProductExtras', 'Shortages']);
     }
   }
 }

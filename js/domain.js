@@ -239,7 +239,10 @@
             const inCart = U.sum(this.cart.filter(c => c.code === item.Code), c => c.qty);
             // selling below zero: allowed by the setting, or for an administrator (who confirms at checkout)
             const negOk = this.isAdmin || [true, 'true', 1, '1'].includes(this.cfg('allow_negative_stock', false));
-            if (avail <= 0 && !negOk) return this.showToast(U.num(item.Stock) > 0 ? 'المنتج غير متوفر في فرع ' + this.currentStore : 'عذراً، هذا المنتج غير متوفر حالياً بالمخزون', 'error');
+            if (avail <= 0 && !negOk) {
+                const msg = U.num(item.Stock) > 0 ? 'المنتج غير متوفر في فرع ' + this.currentStore : 'هذا المنتج غير متوفر حالياً بالمخزون';
+                return this.showConfirm(msg + ' — تسجيله في النواقص كطلب عميل؟', () => this.newShortage({ item: item.Product_Name, code: item.Code }), false);
+            }
             if (inCart >= avail && !negOk) return this.showToast('الكمية المطلوبة تتجاوز المخزون المتاح', 'warning');
             if (inCart >= avail) this.showToast('تنبيه: الكمية تتجاوز المخزون المتاح (' + Math.max(0, avail) + ')', 'warning');
             const tracked = this.isTracked(item);
@@ -543,6 +546,7 @@
                 x.total -= U.num(r.Total);
                 if (r.Refund_Method === 'Debt') x.debt = Math.max(0, x.debt - U.num(r.Total));
             });
+            (this.data.CustPayments || []).forEach(p => { if (map.has(p.Customer)) { const x = map.get(p.Customer); x.paid += U.num(p.Amount); x.debt = Math.max(0, x.debt - U.num(p.Amount)); } });
             map.forEach(x => { x.limit = this.creditLimit(x.name); x.overLimit = x.limit > 0 && x.debt > x.limit; });
             return Array.from(map.values());
         },
@@ -579,14 +583,16 @@
         },
         openSupplier(s) { this.openForm('supplier', s, { _key: this.recKey('supplier', s), tab: 'ledger' }); },
         openPurchase(p) { this.openForm('purchase', p, { _key: this.recKey('purchase', p) }); },
-        _purchaseDraft(supplierId) { return { _key: null, supplierId: supplierId || '', date: U.today(), items: [], paymentType: 'Cash', paidAmount: 0, note: '', search: '' }; },
+        _purchaseDraft(supplierId) { return { _key: null, supplierId: supplierId || '', date: U.today(), items: [], paymentType: 'Cash', paidAmount: 0, note: '', search: '', vat: true }; },
         newPurchase(supplierId) { this.openForm('purchase', null, this._purchaseDraft(supplierId)); },
         get purFiltered() {
             const f = this.forms.purchase; if (!f || !f.search) return [];
             const t = U.norm(f.search);
             return (this.data.Inventory || []).filter(i => U.norm(i.Product_Name).includes(t) || String(i.Code || '').includes(f.search)).slice(0, 8);
         },
-        get purTotal() { const f = this.forms.purchase; return f ? U.sum(f.items, i => U.num(i.cost) * U.num(i.qty)) : 0; },
+        get purSubtotal() { const f = this.forms.purchase; return f ? U.sum(f.items, i => U.num(i.cost) * U.num(i.qty)) : 0; },
+        get purVat() { const f = this.forms.purchase; return f && f.vat !== false && this.vatRate ? Math.round(this.purSubtotal * this.vatRate) / 100 : 0; },
+        get purTotal() { return Math.round((this.purSubtotal + this.purVat) * 100) / 100; },
         get purRemaining() { const f = this.forms.purchase; return !f || f.paymentType === 'Cash' ? 0 : Math.max(0, this.purTotal - U.num(f.paidAmount)); },
         addPurItem(product) {
             const f = this.forms.purchase;
@@ -607,7 +613,7 @@
             const payload = {
                 supplierId: f.supplierId, date: f.date, items: JSON.stringify(f.items), total: this.purTotal,
                 paymentType: f.paymentType, paid: f.paymentType === 'Cash' ? this.purTotal : U.num(f.paidAmount),
-                debt: this.purRemaining, note: f.note
+                debt: this.purRemaining, note: f.note, vat: f.vat !== false
             };
             const ok = await this.apiWrite('savePurchaseInvoice', payload, 'تم حفظ فاتورة المشتريات وتحديث المخزون', 'حدث خطأ أثناء حفظ الفاتورة');
             if (ok) { this.formOrig.purchase = U.clone(f); this.goBack(); }
@@ -643,6 +649,9 @@
                 out.push({ _k: 'r' + r._i, date: r.Date, journal: 'المرتجعات', label: 'مرتجع فاتورة ' + (r.Invoice_ID || '') + ' - ' + (r.Customer || 'عميل نقدي'), method: r.Refund_Method === 'Wallet' ? 'محفظة' : 'نقدية', debit: 0, credit: U.num(r.Total), user: r.User || '', Store: r.Store, src: { form: 'return', rec: r } });
             });
             (this.data.SupplierPayments || []).forEach(p => out.push({ _k: 'sp' + p._i, date: p.Date, journal: 'المشتريات', label: 'سداد مورد - ' + (p.Supplier_Name || p.Supplier_ID || ''), method: p.Method === 'Wallet' ? 'محفظة' : 'نقدية', debit: 0, credit: U.num(p.Amount), user: p.User || '', Store: p.Store }));
+            (this.data.CustPayments || []).forEach(p => out.push({ _k: 'cp' + p._i, date: p.Date, journal: 'تحصيلات العملاء', label: 'تحصيل من ' + (p.Customer || '') + (p.Doc_No ? ' (' + p.Doc_No + ')' : ''), method: p.Method === 'Wallet' ? 'محفظة' : 'نقدية', debit: U.num(p.Amount), credit: 0, user: p.User || '', Store: p.Store }));
+            (this.data.Maintenance || []).forEach(m => { if (m.Collected && U.num(m.Paid_Amount)) out.push({ _k: 'm' + m._i, date: m.Collected_Date || m.Date, journal: 'الصيانة', label: 'إصلاح ' + (m.Phone_Type || '') + ' - ' + (m.Client_Name || ''), method: m.Pay_Method === 'Wallet' ? 'محفظة' : 'نقدية', debit: U.num(m.Paid_Amount), credit: 0, user: m.Collected_By || '', Store: m.Collected_Store }); });
+            (this.data.CashAdjustments || []).forEach(a => out.push({ _k: 'ca' + a._i, date: a.Date, journal: 'الخزينة', label: a.Note || 'تسوية الدرج', method: 'نقدية', debit: Math.max(0, U.num(a.Diff)), credit: Math.max(0, -U.num(a.Diff)), user: a.User || '', Store: a.Store }));
             (this.data.InstPayments || []).forEach(p => out.push({ _k: 'ip' + p._i, date: p.Date, journal: 'الأقساط', label: 'تحصيل قسط - عقد ' + (p.Contract_ID || '') + ' - ' + (p.Customer || ''), method: p.Method === 'Wallet' ? 'محفظة' : 'نقدية', debit: U.num(p.Amount), credit: 0, user: p.User || '', Store: p.Store }));
             return out;
         },
@@ -668,7 +677,23 @@
             });
             (this.data.Wallets || []).forEach(w => { if (U.inRange(w.Date, from, to) && this.inBranch(w)) walletProfit += U.num(w.Profit_Margin || w.profit); });
             (this.data.Expenses || []).forEach(e => { if (U.inRange(e.Date, from, to) && this.inBranch(e)) expenses += U.num(e.Amount); });
-            return { sales, profit: profit + walletProfit, walletProfit, invoices, expenses, returns };
+            const mt = this.maintFigures(from, to, true);
+            const vat = this.salesVat(from, to, true);
+            return { sales, profit: profit + walletProfit + mt.profit - vat, walletProfit, invoices, expenses, returns, maint: mt.revenue, maintProfit: mt.profit, maintCount: mt.count, vat };
+        },
+        /** Repairs in a period: revenue collected (before VAT), parts taken, profit. */
+        maintFigures(from, to, branch) {
+            let revenue = 0, parts = 0, count = 0;
+            (this.data.Maintenance || []).forEach(m => {
+                if (m.Collected && U.inRange(m.Collected_Date, from, to) && (!branch || this.inBranch({ Store: m.Collected_Store || m.Store }))) { revenue += U.num(m.Paid_Amount) - U.num(m.VAT); count++; }
+                this.maintParts(m).forEach(x => { if (U.inRange(x.date || m.Date, from, to) && (!branch || this.inBranch({ Store: x.store || m.Store }))) parts += U.num(x.cost) * U.num(x.qty); });
+            });
+            return { revenue, parts, profit: revenue - parts, count };
+        },
+        /** Net output VAT on sales (sales VAT − returns VAT) in a period. */
+        salesVat(from, to, branch) {
+            const ok = r => U.inRange(r.Date, from, to) && (!branch || this.inBranch(r));
+            return U.sum((this.data.Sales || []).filter(ok), s => s.VAT) - U.sum((this.data.Returns || []).filter(ok), r => r.VAT);
         },
         getLast7DaysSales() {
             const days = []; let max = 0;
@@ -740,10 +765,13 @@
             const dayArray = Object.values(days).sort((a, b) => a.name.localeCompare(b.name));
             const maxDay = Math.max(1, ...dayArray.map(d => d.sales));
             totalSales -= totalReturns; totalCost -= returnsCost;
+            const mt = this.maintFigures(from, to, true);
+            const totalVat = this.salesVat(from, to, true);
             return {
-                totalSales, totalCost, totalExpenses, walletProfit, invoices, totalReturns,
-                grossProfit: totalSales - totalCost,
-                netProfit: totalSales - totalCost - totalExpenses + walletProfit,
+                totalSales, totalCost, totalExpenses, walletProfit, invoices, totalReturns, totalVat,
+                maintRevenue: mt.revenue, maintParts: mt.parts, maintProfit: mt.profit, maintCount: mt.count,
+                grossProfit: totalSales - totalVat - totalCost,
+                netProfit: totalSales - totalVat - totalCost - totalExpenses + walletProfit + mt.profit,
                 catArray, topProducts: prodArray.slice(0, 10), prodArray,
                 dayArray: dayArray.map(d => ({ ...d, percent: d.sales / maxDay * 100 })),
                 payArray: Object.values(pay).sort((a, b) => b.sales - a.sales),

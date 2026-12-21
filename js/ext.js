@@ -131,17 +131,23 @@
             const k = this.maintKey(r);
             return (this.data.MaintLog || []).filter(l => String(l.Maint_Key) === String(k)).sort((a, b) => new Date(b.Time) - new Date(a.Time));
         },
-        maintForm: { status: '', finalCost: '', note: '', technician: '', notify: true },
+        maintForm: { status: '', finalCost: '', note: '', technician: '', notify: true, collect: '', method: 'Cash', walletName: '' },
+        /** Delivering a repair that has not been paid yet: the payment is taken in the same step. */
+        get maintCollecting() { return !!(this.maintTarget && /تسليم/.test(this.maintForm.status) && !this.maintTarget.Collected); },
         maintTarget: null,
         openMaintStatus(r, status) {
             this.maintTarget = r;
-            this.maintForm = { status: status || this.maintStatus(r), finalCost: r.Final_Cost || r.Expected_Cost || '', note: '', technician: r.Technician || '', notify: true };
+            this.maintForm = { status: status || this.maintStatus(r), finalCost: r.Final_Cost || r.Expected_Cost || '', note: '', technician: r.Technician || '', notify: true, collect: r.Final_Cost || r.Expected_Cost || '', method: 'Cash', walletName: '' };
             this.openDialog('maintStatus');
         },
         async submitMaintStatus() {
             const r = this.maintTarget, f = this.maintForm;
             if (!r || !f.status) return;
             const payload = { key: this.maintKey(r), id: r.ID || '', rowIndex: r._i, clientName: r.Client_Name || '', phoneType: r.Phone_Type || '', status: f.status, finalCost: f.finalCost, note: f.note, technician: f.technician };
+            if (this.maintCollecting) {
+                if (f.method === 'Wallet' && !f.walletName) return this.showToast('اختر المحفظة', 'error');
+                Object.assign(payload, { collectAmount: f.collect === '' ? f.finalCost : f.collect, collectMethod: f.method, walletName: f.walletName });
+            }
             const res = await this.callApi('updateMaintenance', payload);
             if (res && res.success) {
                 this.closeDialog();
@@ -498,6 +504,7 @@
                 this.generateInstallmentSchedule(c).filter(x => x.status === 'Paid').forEach(x => rows.push({ date: x.paidDate || x.dueDate, label: 'سداد قسط ' + x.index + ' - عقد ' + c.ID, debit: 0, credit: U.num(x.paidAmount || x.amount) }));
             });
             (this.data.Returns || []).filter(r => r.Customer === name).forEach(r => rows.push({ date: r.Date, label: 'مرتجع ' + (r.Invoice_ID || '') + ' (' + (REFUND_LABELS[r.Refund_Method] || r.Refund_Method) + ')', debit: r.Refund_Method === 'Debt' ? 0 : U.num(r.Total), credit: U.num(r.Total) }));
+            (this.data.CustPayments || []).filter(p => p.Customer === name).forEach(p => rows.push({ date: p.Date, label: 'تحصيل ' + (p.Doc_No || p.ID) + (p.Method === 'Wallet' ? ' (محفظة)' : ' (نقدي)'), debit: 0, credit: U.num(p.Amount) }));
             rows.sort((a, b) => new Date(a.date) - new Date(b.date));
             let bal = 0; rows.forEach(r => { bal += r.debit - r.credit; r.balance = bal; });
             return { name, rows, balance: bal, phone: this.customerPhone(name) };
@@ -514,8 +521,8 @@
             return Array.from(by.values()).sort((a, b) => a.date.localeCompare(b.date));
         },
         reminderText(x) { return this.fillTpl('reminder', { name: x.customer, amount: U.money(x.amount), date: U.date(x.date), count: x.count }); },
-        tplForm: { reminder: '', ready: '', statement: '', shop: '', creditDefault: '', negative: false, maxDisc: '' },
-        loadTplForm() { this.tplForm = { reminder: this.tpl('reminder'), ready: this.tpl('ready'), statement: this.tpl('statement'), shop: this.shopName, creditDefault: this.cfg('credit_default', ''), negative: [true, 'true', 1, '1'].includes(this.cfg('allow_negative_stock', false)), maxDisc: this.cfg('max_discount_pct', '') }; },
+        tplForm: { reminder: '', ready: '', statement: '', shop: '', creditDefault: '', negative: false, maxDisc: '', vatRate: '', taxNo: '' },
+        loadTplForm() { this.tplForm = { reminder: this.tpl('reminder'), ready: this.tpl('ready'), statement: this.tpl('statement'), shop: this.shopName, creditDefault: this.cfg('credit_default', ''), negative: [true, 'true', 1, '1'].includes(this.cfg('allow_negative_stock', false)), maxDisc: this.cfg('max_discount_pct', ''), vatRate: this.cfg('vat_rate', ''), taxNo: this.cfg('tax_number', '') }; },
         async saveTemplates() {
             const f = this.tplForm;
             await this.setCfg('tpl_reminder', f.reminder);
@@ -524,6 +531,8 @@
             await this.setCfg('shop_name', f.shop);
             await this.setCfg('allow_negative_stock', !!f.negative);
             await this.setCfg('max_discount_pct', f.maxDisc === '' ? '' : U.num(f.maxDisc));
+            await this.setCfg('vat_rate', f.vatRate === '' ? '' : Math.min(100, Math.max(0, U.num(f.vatRate))));
+            await this.setCfg('tax_number', String(f.taxNo || '').trim());
             await this.setCfg('credit_default', f.creditDefault === '' ? '' : U.num(f.creditDefault), 'تم حفظ الإعدادات');
         },
 
@@ -704,6 +713,101 @@
             const res = await this.callApi('returnPurchase', { purchaseId: f.purchaseId, items, refundMethod: f.refundMethod, reason: f.reason });
             if (res && res.success) { this.closeDialog(); this.showToast('تم تسجيل مرتجع المشتريات بقيمة ' + U.money(res.total)); }
             else this.showToast((res && res.error) || 'تعذر تسجيل المرتجع', 'error');
+        },
+
+        // =================================================================
+        // Shortages: items customers asked for that we don't have
+        // =================================================================
+        SHORT_STATUSES: ['مطلوب', 'تم الطلب', 'وصل', 'تم إبلاغ العميل', 'ملغي'],
+        SHORT_FLOW: ['مطلوب', 'تم الطلب', 'وصل', 'تم إبلاغ العميل'],
+        shortForm: { id: '', item: '', code: '', qty: 1, customer: '', phone: '', note: '' },
+        shortItemSearch: '',
+        shortBadge(r) {
+            const cls = { 'مطلوب': 'badge-danger', 'تم الطلب': 'badge-info', 'وصل': 'badge-success', 'تم إبلاغ العميل': 'badge-secondary', 'ملغي': 'badge-secondary' };
+            return { text: r.Status || 'مطلوب', cls: cls[r.Status] || 'badge-danger' };
+        },
+        shortIsOpen(r) { return ['مطلوب', 'تم الطلب', 'وصل'].includes(r.Status || 'مطلوب'); },
+        shortNext(r) { const i = this.SHORT_FLOW.indexOf(r.Status || 'مطلوب'); return i >= 0 && i < this.SHORT_FLOW.length - 1 ? this.SHORT_FLOW[i + 1] : ''; },
+        /** Requests that need someone to act: still to be ordered, or arrived and the customer not told yet. */
+        get shortActionCount() { return (this.data.Shortages || []).filter(r => ['مطلوب', 'وصل'].includes(r.Status || 'مطلوب')).length; },
+        /** Open requests for the same product (by code, or by name when not linked). */
+        shortDemand(i) {
+            const name = U.norm(i.Product_Name || '');
+            return U.sum((this.data.Shortages || []).filter(r => this.shortIsOpen(r) && (r.Code ? String(r.Code) === String(i.Code) : U.norm(r.Item) === name)), r => U.num(r.Qty) || 1);
+        },
+        /** Last purchase of a product: supplier and cost. */
+        lastPurchaseOf(code) {
+            const k = String(code);
+            const p = (this.data.Purchases || []).filter(x => U.parseJSON(x.Items || x.Items_JSON, []).some(it => String(it.code) === k))
+                .sort((a, b) => String(b.Date).localeCompare(String(a.Date)))[0];
+            if (!p) return null;
+            const it = U.parseJSON(p.Items || p.Items_JSON, []).find(x => String(x.code) === k) || {};
+            return { supplier: p.Supplier_Name || '', supplierId: p.Supplier_ID, cost: U.num(it.cost), date: p.Date };
+        },
+        get shortItemResults() {
+            const q = String(this.shortItemSearch || '').trim().toLowerCase();
+            if (!q) return [];
+            return (this.data.Inventory || []).filter(p => String(p.Code).toLowerCase().includes(q) || String(p.Product_Name || '').toLowerCase().includes(q)).slice(0, 6);
+        },
+        newShortage(pre = {}) {
+            this.shortForm = Object.assign({ id: '', item: '', code: '', qty: 1, customer: '', phone: '', note: '' }, pre);
+            this.shortItemSearch = '';
+            this.openDialog('shortage');
+        },
+        openShortage(r) {
+            this.newShortage({ id: r.ID, item: r.Item || '', code: r.Code || '', qty: U.num(r.Qty) || 1, customer: r.Customer || '', phone: r.Phone || '', note: r.Note || '' });
+        },
+        get shortFormOpen() { const r = (this.data.Shortages || []).find(x => x.ID === this.shortForm.id); return !!(r && this.shortIsOpen(r)); },
+        cancelShortageForm() {
+            const r = (this.data.Shortages || []).find(x => x.ID === this.shortForm.id);
+            if (r) this.cancelShortage(r); // the confirm replaces this dialog
+        },
+        fillShortPhone() {
+            const c = (this.data.Customers || []).find(x => String(x.Name).trim() === String(this.shortForm.customer).trim());
+            if (c && c.Phone && !this.shortForm.phone) this.shortForm.phone = c.Phone;
+        },
+        pickShortItem(p) { this.shortForm.item = p.Product_Name; this.shortForm.code = p.Code; this.shortItemSearch = ''; },
+        async submitShortage() {
+            const f = this.shortForm;
+            if (!String(f.item || '').trim()) return this.showToast('اكتب اسم الصنف المطلوب', 'error');
+            const res = await this.callApi('saveShortage', f);
+            if (res && res.success) { this.closeDialog(); this.showToast(f.id ? 'تم تحديث الطلب' : 'تم تسجيل الصنف في النواقص'); }
+            else this.showToast((res && res.error) || 'تعذر الحفظ', 'error');
+        },
+        async setShortageStatus(r, status) {
+            const res = await this.callApi('setShortageStatus', { id: r.ID, status });
+            if (res && res.success) this.showToast('الحالة: ' + status);
+            else this.showToast((res && res.error) || 'تعذر التحديث', 'error');
+        },
+        /** Move a request to its next stage; telling the customer opens WhatsApp with a ready message. */
+        advanceShortage(r) {
+            const next = this.shortNext(r);
+            if (!next) return;
+            if (next === 'تم إبلاغ العميل' && r.Phone) {
+                const msg = 'مرحباً ' + (r.Customer || '') + '، نود إبلاغك بتوفر ' + (r.Item || 'طلبك') + ' لدينا الآن. ' + this.shopName;
+                window.open(this.waLink(r.Phone, msg.trim()), '_blank');
+            }
+            this.setShortageStatus(r, next);
+        },
+        cancelShortage(r) { this.showConfirm('إلغاء طلب «' + r.Item + '»؟', () => this.setShortageStatus(r, 'ملغي')); },
+        /** Purchase draft from requests / short items (admin). */
+        orderShortages(rows) {
+            const lines = {};
+            (rows || []).forEach(r => {
+                const inv = r.Code && this.invByCode(r.Code);
+                if (!inv) return;
+                const isItem = r.Product_Name !== undefined; // an inventory row, not a customer request
+                const code = String(inv.Code);
+                lines[code] = lines[code] || { code: inv.Code, name: inv.Product_Name, cost: U.num(inv.Last_Cost || inv.Cost_Price), qty: 0 };
+                lines[code].qty += isItem ? this.reorderQty(inv) : (U.num(r.Qty) || 1);
+            });
+            const items = Object.values(lines);
+            if (!items.length) return this.showToast('لا توجد أصناف مرتبطة بالمخزون لطلبها — اربط الطلب بمنتج أولاً', 'warning');
+            const sup = items.map(i => this.lastPurchaseOf(i.code)).find(x => x && x.supplierId);
+            this.newPurchase(sup ? sup.supplierId : '');
+            this.forms.purchase.items = items;
+            this.forms.purchase.note = 'طلب نواقص';
+            this.showToast('تم تجهيز فاتورة شراء بـ ' + items.length + ' صنف — راجع المورد والكميات');
         },
 
         // =================================================================
