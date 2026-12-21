@@ -428,6 +428,7 @@ input[type=number].o-input { font-variant-numeric: tabular-nums; }
 .o-list-table tfoot td { padding: 8px 10px; font-weight: 700; background: var(--o-bg-2); border-top: 1px solid var(--o-border); position: sticky; bottom: 0; }
 .o-list-table tr.row-danger td { color: var(--o-danger); }
 .o-list-table tr.row-warning td { color: #b37700; }
+.o-list-table tr.row-success td { color: var(--o-success); }
 .o-list-table tr.row-muted td { color: var(--o-muted); }
 .o-list-table td.o-actions-cell { text-align: end; overflow: visible; }
 
@@ -961,3 +962,8 @@ button.o-tag:hover { background: var(--o-action-light); color: var(--o-action); 
 
 /* x-show must win over utility classes that force display with !important */
 [x-show][style*="display: none"] { display: none !important; }
+
+/* Shortages: product suggestions in the request dialog */
+.o-short-results { border: 1px solid var(--o-border, #dee2e6); border-radius: 6px; margin: -4px 0 10px; max-height: 220px; overflow-y: auto; }
+.o-short-results .o-dropdown-item { display: flex; gap: 8px; align-items: center; width: 100%; }
+.o-short-results .badge { margin-inline-start: auto; }

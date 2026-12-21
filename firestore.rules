@@ -89,7 +89,7 @@ service cloud.firestore {
     // Working records shared by all staff.
     match /{table}/{id} {
       allow read, create, update: if active() && (table in ['Maintenance', 'Customers', 'Installments', 'Suppliers', 'Serials',
-                                                           'Shifts', 'BranchStock', 'ProductExtras']);
+                                                           'Shifts', 'BranchStock', 'ProductExtras', 'Shortages']);
     }
   }
 }

@@ -707,6 +707,101 @@
         },
 
         // =================================================================
+        // Shortages: items customers asked for that we don't have
+        // =================================================================
+        SHORT_STATUSES: ['مطلوب', 'تم الطلب', 'وصل', 'تم إبلاغ العميل', 'ملغي'],
+        SHORT_FLOW: ['مطلوب', 'تم الطلب', 'وصل', 'تم إبلاغ العميل'],
+        shortForm: { id: '', item: '', code: '', qty: 1, customer: '', phone: '', note: '' },
+        shortItemSearch: '',
+        shortBadge(r) {
+            const cls = { 'مطلوب': 'badge-danger', 'تم الطلب': 'badge-info', 'وصل': 'badge-success', 'تم إبلاغ العميل': 'badge-secondary', 'ملغي': 'badge-secondary' };
+            return { text: r.Status || 'مطلوب', cls: cls[r.Status] || 'badge-danger' };
+        },
+        shortIsOpen(r) { return ['مطلوب', 'تم الطلب', 'وصل'].includes(r.Status || 'مطلوب'); },
+        shortNext(r) { const i = this.SHORT_FLOW.indexOf(r.Status || 'مطلوب'); return i >= 0 && i < this.SHORT_FLOW.length - 1 ? this.SHORT_FLOW[i + 1] : ''; },
+        /** Requests that need someone to act: still to be ordered, or arrived and the customer not told yet. */
+        get shortActionCount() { return (this.data.Shortages || []).filter(r => ['مطلوب', 'وصل'].includes(r.Status || 'مطلوب')).length; },
+        /** Open requests for the same product (by code, or by name when not linked). */
+        shortDemand(i) {
+            const name = U.norm(i.Product_Name || '');
+            return U.sum((this.data.Shortages || []).filter(r => this.shortIsOpen(r) && (r.Code ? String(r.Code) === String(i.Code) : U.norm(r.Item) === name)), r => U.num(r.Qty) || 1);
+        },
+        /** Last purchase of a product: supplier and cost. */
+        lastPurchaseOf(code) {
+            const k = String(code);
+            const p = (this.data.Purchases || []).filter(x => U.parseJSON(x.Items || x.Items_JSON, []).some(it => String(it.code) === k))
+                .sort((a, b) => String(b.Date).localeCompare(String(a.Date)))[0];
+            if (!p) return null;
+            const it = U.parseJSON(p.Items || p.Items_JSON, []).find(x => String(x.code) === k) || {};
+            return { supplier: p.Supplier_Name || '', supplierId: p.Supplier_ID, cost: U.num(it.cost), date: p.Date };
+        },
+        get shortItemResults() {
+            const q = String(this.shortItemSearch || '').trim().toLowerCase();
+            if (!q) return [];
+            return (this.data.Inventory || []).filter(p => String(p.Code).toLowerCase().includes(q) || String(p.Product_Name || '').toLowerCase().includes(q)).slice(0, 6);
+        },
+        newShortage(pre = {}) {
+            this.shortForm = Object.assign({ id: '', item: '', code: '', qty: 1, customer: '', phone: '', note: '' }, pre);
+            this.shortItemSearch = '';
+            this.openDialog('shortage');
+        },
+        openShortage(r) {
+            this.newShortage({ id: r.ID, item: r.Item || '', code: r.Code || '', qty: U.num(r.Qty) || 1, customer: r.Customer || '', phone: r.Phone || '', note: r.Note || '' });
+        },
+        get shortFormOpen() { const r = (this.data.Shortages || []).find(x => x.ID === this.shortForm.id); return !!(r && this.shortIsOpen(r)); },
+        cancelShortageForm() {
+            const r = (this.data.Shortages || []).find(x => x.ID === this.shortForm.id);
+            if (r) this.cancelShortage(r); // the confirm replaces this dialog
+        },
+        fillShortPhone() {
+            const c = (this.data.Customers || []).find(x => String(x.Name).trim() === String(this.shortForm.customer).trim());
+            if (c && c.Phone && !this.shortForm.phone) this.shortForm.phone = c.Phone;
+        },
+        pickShortItem(p) { this.shortForm.item = p.Product_Name; this.shortForm.code = p.Code; this.shortItemSearch = ''; },
+        async submitShortage() {
+            const f = this.shortForm;
+            if (!String(f.item || '').trim()) return this.showToast('اكتب اسم الصنف المطلوب', 'error');
+            const res = await this.callApi('saveShortage', f);
+            if (res && res.success) { this.closeDialog(); this.showToast(f.id ? 'تم تحديث الطلب' : 'تم تسجيل الصنف في النواقص'); }
+            else this.showToast((res && res.error) || 'تعذر الحفظ', 'error');
+        },
+        async setShortageStatus(r, status) {
+            const res = await this.callApi('setShortageStatus', { id: r.ID, status });
+            if (res && res.success) this.showToast('الحالة: ' + status);
+            else this.showToast((res && res.error) || 'تعذر التحديث', 'error');
+        },
+        /** Move a request to its next stage; telling the customer opens WhatsApp with a ready message. */
+        advanceShortage(r) {
+            const next = this.shortNext(r);
+            if (!next) return;
+            if (next === 'تم إبلاغ العميل' && r.Phone) {
+                const msg = 'مرحباً ' + (r.Customer || '') + '، نود إبلاغك بتوفر ' + (r.Item || 'طلبك') + ' لدينا الآن. ' + this.shopName;
+                window.open(this.waLink(r.Phone, msg.trim()), '_blank');
+            }
+            this.setShortageStatus(r, next);
+        },
+        cancelShortage(r) { this.showConfirm('إلغاء طلب «' + r.Item + '»؟', () => this.setShortageStatus(r, 'ملغي')); },
+        /** Purchase draft from requests / short items (admin). */
+        orderShortages(rows) {
+            const lines = {};
+            (rows || []).forEach(r => {
+                const inv = r.Code && this.invByCode(r.Code);
+                if (!inv) return;
+                const isItem = r.Product_Name !== undefined; // an inventory row, not a customer request
+                const code = String(inv.Code);
+                lines[code] = lines[code] || { code: inv.Code, name: inv.Product_Name, cost: U.num(inv.Last_Cost || inv.Cost_Price), qty: 0 };
+                lines[code].qty += isItem ? this.reorderQty(inv) : (U.num(r.Qty) || 1);
+            });
+            const items = Object.values(lines);
+            if (!items.length) return this.showToast('لا توجد أصناف مرتبطة بالمخزون لطلبها — اربط الطلب بمنتج أولاً', 'warning');
+            const sup = items.map(i => this.lastPurchaseOf(i.code)).find(x => x && x.supplierId);
+            this.newPurchase(sup ? sup.supplierId : '');
+            this.forms.purchase.items = items;
+            this.forms.purchase.note = 'طلب نواقص';
+            this.showToast('تم تجهيز فاتورة شراء بـ ' + items.length + ' صنف — راجع المورد والكميات');
+        },
+
+        // =================================================================
         // Maintenance: spare parts taken from stock
         // =================================================================
         maintParts(r) { return U.parseJSON(r && r.Parts_JSON, []) || []; },

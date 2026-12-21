@@ -13,7 +13,7 @@
     const MAIN_STORE = 'الرئيسي';
     const TABLES = ['Inventory', 'Maintenance', 'Wallets', 'Sales', 'Settings', 'Users', 'Expenses', 'Customers', 'Installments',
         'Suppliers', 'Purchases', 'SupplierPayments', 'InstPayments', 'Returns', 'Serials', 'StockCounts', 'Shifts', 'Audit',
-        'Config', 'BranchStock', 'Transfers', 'ProductExtras', 'MaintLog', 'WalletAccounts', 'WalletChecks', 'Counters', 'PurchaseReturns'];
+        'Config', 'BranchStock', 'Transfers', 'ProductExtras', 'MaintLog', 'WalletAccounts', 'WalletChecks', 'Counters', 'PurchaseReturns', 'Shortages'];
     const ADMIN_TABLES = ['Audit'];
     const NO_RESTORE = ['Users', 'Audit', 'Counters'];
     /** Documents that get a sequential, gap-free number (per year) once they reach the server. */
@@ -324,6 +324,8 @@
         return Math.round(((oldQty * oldCost + qty * unitCost) / (oldQty + qty)) * 10000) / 10000;
     }
 
+    const SHORT_OPEN = 'مطلوب';
+    const SHORT_STATUSES = ['مطلوب', 'تم الطلب', 'وصل', 'تم إبلاغ العميل', 'ملغي'];
     const ACTIONS = {
         // ---------------- sales
         processSale(d, B, c) {
@@ -761,6 +763,26 @@
             if (method === 'Cash') B.cash(-amount); else B.wallet(d.walletName, OUT, amount, 'سداد مورد ' + s.Name, 'supplier');
             return { id };
         },
+        // ---------------- shortages (customer requests for items we don't have)
+        saveShortage(d, B, c) {
+            const item = String(d.item || '').trim();
+            if (!item) return fail('اكتب اسم الصنف المطلوب');
+            const qty = Math.max(1, num(d.qty) || 1);
+            const id = d.id || newId('N');
+            const rec = { Item: item, Code: String(d.code || ''), Qty: qty, Customer: String(d.customer || '').trim(), Phone: String(d.phone || '').trim(), Note: String(d.note || '') };
+            if (d.id) {
+                if (!byKey('Shortages', 'ID', d.id)) return fail('الطلب غير موجود');
+            } else Object.assign(rec, B.stamp({ ID: id, Date: B.t, Status: SHORT_OPEN }));
+            B.set('Shortages', id, rec);
+            return { id };
+        },
+        setShortageStatus(d, B, c) {
+            const r = byKey('Shortages', 'ID', d.id);
+            if (!r) return fail('الطلب غير موجود');
+            if (!SHORT_STATUSES.includes(d.status)) return fail('حالة غير معروفة');
+            B.set('Shortages', r.ID, { Status: d.status, Status_Date: B.t, Status_By: (c && c.user) || '' });
+            return {};
+        },
         savePurchaseInvoice(d, B) {
             const s = byKey('Suppliers', 'ID', d.supplierId);
             if (!s) return fail('حدد المورد');
@@ -791,6 +813,9 @@
             });
             B.cash(-paid);
             if (debt) B.inc('Suppliers', s.ID, 'Balance', debt);
+            const codes = items.map(i => String(i.code));
+            cache.Shortages.filter(r => r.Code && codes.includes(String(r.Code)) && [SHORT_OPEN, 'تم الطلب'].includes(r.Status))
+                .forEach(r => B.set('Shortages', r.ID, { Status: 'وصل', Status_Date: B.t, Purchase_ID: id }));
             return { id };
         },
 

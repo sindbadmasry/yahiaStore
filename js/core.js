@@ -2,7 +2,7 @@
    Core: state, embedded server bridge (Firebase), auth, live sync,
    navigation (with browser/Android back support), dialogs, notifications.
    ===================================================================== */
-const APP_VERSION = '8.3.0';
+const APP_VERSION = '8.4.0';
 const EMPTY_DATA = () => { const d = { VoidedSales: [] }; Server.TABLES.forEach(t => { d[t] = []; }); return d; };
 
 window.CoreMixin = {
@@ -63,8 +63,11 @@ window.CoreMixin = {
     },
     executeConfirm() {
         const cb = this.confirmState.onConfirm;
-        this.closeDialog();
-        if (cb) setTimeout(cb, 0);
+        // run the callback after the dialog's history entry is gone, so it may open another dialog
+        if (history.state && history.state.dialog) {
+            if (cb) window.addEventListener('popstate', () => setTimeout(cb, 0), { once: true });
+            history.back();
+        } else { this.dialog = null; if (cb) setTimeout(cb, 0); }
     },
 
     // ---------- Server bridge ----------

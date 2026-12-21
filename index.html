@@ -15,22 +15,22 @@
     <link rel="icon" href="icon-192.png">
     <link rel="apple-touch-icon" href="icon-192.png">
     <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
-    <link rel="stylesheet" href="css/odoo.css?v=8.3.0">
+    <link rel="stylesheet" href="css/odoo.css?v=8.4.0">
     <script src="vendor/html5-qrcode.min.js" defer></script>
     <script src="vendor/firebase/firebase-app-compat.js"></script>
     <script src="vendor/firebase/firebase-auth-compat.js"></script>
     <script src="vendor/firebase/firebase-firestore-compat.js"></script>
-    <script src="js/firebase-config.js?v=8.3.0"></script>
-    <script src="js/util.js?v=8.3.0"></script>
-    <script src="js/wallet-calc.js?v=8.3.0"></script>
-    <script src="js/server.js?v=8.3.0"></script>
-    <script src="js/core.js?v=8.3.0"></script>
-    <script src="js/engine.js?v=8.3.0"></script>
-    <script src="js/domain.js?v=8.3.0"></script>
-    <script src="js/ext.js?v=8.3.0"></script>
-    <script src="js/wallets.js?v=8.3.0"></script>
-    <script src="js/registry.js?v=8.3.0"></script>
-    <script src="js/main.js?v=8.3.0"></script>
+    <script src="js/firebase-config.js?v=8.4.0"></script>
+    <script src="js/util.js?v=8.4.0"></script>
+    <script src="js/wallet-calc.js?v=8.4.0"></script>
+    <script src="js/server.js?v=8.4.0"></script>
+    <script src="js/core.js?v=8.4.0"></script>
+    <script src="js/engine.js?v=8.4.0"></script>
+    <script src="js/domain.js?v=8.4.0"></script>
+    <script src="js/ext.js?v=8.4.0"></script>
+    <script src="js/wallets.js?v=8.4.0"></script>
+    <script src="js/registry.js?v=8.4.0"></script>
+    <script src="js/main.js?v=8.4.0"></script>
     <script src="vendor/alpine.min.js" defer></script>
 </head>
 
@@ -167,7 +167,7 @@
                         <div class="o-action-manager">
                             <div class="o-control-panel">
                                 <div class="o-cp-main">
-                                    <button class="btn btn-primary" x-show="ca.create && (isAdmin || ca.app === 'maintenance' || ca.app === 'sales')" @click="createRecord()" x-text="ca.create ? ca.create.label : ''"></button>
+                                    <button class="btn btn-primary" x-show="ca.create && (isAdmin || ca.app === 'maintenance' || ca.app === 'sales' || ca.create.all)" @click="createRecord()" x-text="ca.create ? ca.create.label : ''"></button>
                                     <div class="o-breadcrumb">
                                         <span class="o-breadcrumb-active" x-text="ca.title"></span>
                                     </div>
@@ -175,7 +175,7 @@
                                         <button class="btn btn-link btn-icon" @click="open = !open" title="إجراءات"><i class="fa-solid fa-gear"></i></button>
                                         <div class="o-dropdown-menu" x-show="open" x-cloak>
                                             <template x-for="mi in (ca.menuItems || [])" :key="mi.label">
-                                                <button class="o-dropdown-item" @click="open=false; mi.fn()"><i class="text-muted" :class="mi.icon.indexOf('fa-brands') === 0 ? mi.icon : 'fa-solid ' + mi.icon"></i> <span x-text="mi.label"></span></button>
+                                                <button class="o-dropdown-item" x-show="!mi.admin || isAdmin" @click="open=false; mi.fn()"><i class="text-muted" :class="mi.icon.indexOf('fa-brands') === 0 ? mi.icon : 'fa-solid ' + mi.icon"></i> <span x-text="mi.label"></span></button>
                                             </template>
                                             <div class="o-dropdown-divider" x-show="(ca.menuItems || []).length"></div>
                                             <button class="o-dropdown-item" @click="open=false; exportCsv()"><i class="fa-solid fa-file-export text-muted"></i> تصدير الكل (CSV)</button>
@@ -246,7 +246,7 @@
                                         <div class="o-nocontent-icon"><i class="fa-solid fa-folder-open"></i></div>
                                         <h3>لا توجد سجلات مطابقة</h3>
                                         <p x-show="facets.length || cs.query">جرّب تعديل البحث أو إزالة بعض الفلاتر.</p>
-                                        <button class="btn btn-primary mt-3" x-show="ca.create && !facets.length && !cs.query && (isAdmin || ca.app === 'maintenance')" @click="createRecord()" x-text="ca.create ? ca.create.label : ''"></button>
+                                        <button class="btn btn-primary mt-3" x-show="ca.create && !facets.length && !cs.query && (isAdmin || ca.app === 'maintenance' || ca.create.all)" @click="createRecord()" x-text="ca.create ? ca.create.label : ''"></button>
                                     </div>
                                 </template>
 
@@ -2144,7 +2144,7 @@
                                             <span class="pos-product-foot"><span class="text-muted small ltr" x-text="p.Code"></span><span class="badge" :class="U.num(p.Stock) <= 0 ? 'badge-danger' : isShort(p) ? 'badge-warning' : 'badge-success'" x-text="U.num(p.Stock) <= 0 ? 'نفد' : p.Stock"></span></span>
                                         </button>
                                     </template>
-                                    <div class="o-nocontent" style="grid-column:1/-1" x-show="!filteredInventoryPOS.length"><div class="o-nocontent-icon"><i class="fa-solid fa-box-open"></i></div><h3>لا توجد منتجات مطابقة</h3></div>
+                                    <div class="o-nocontent" style="grid-column:1/-1" x-show="!filteredInventoryPOS.length"><div class="o-nocontent-icon"><i class="fa-solid fa-box-open"></i></div><h3>لا توجد منتجات مطابقة</h3><button type="button" class="btn btn-secondary mt-2" x-show="pos.search.trim()" @click="newShortage({ item: pos.search.trim() })"><i class="fa-solid fa-clipboard-list"></i> تسجيل «<span x-text="pos.search.trim()"></span>» في النواقص</button></div>
                                 </div>
                             </div>
                             <!-- mobile action bar -->
@@ -2535,6 +2535,41 @@
                 <div class="o-dialog-footer">
                     <button type="submit" class="btn btn-primary" :disabled="loading || !purRetTotal">تسجيل المرتجع</button>
                     <button type="button" class="btn btn-secondary" @click="closeDialog()">إلغاء</button>
+                </div>
+            </form>
+        </div>
+    </template>
+
+    <!-- Shortage request -->
+    <template x-if="dialog === 'shortage'">
+        <div class="o-dialog-backdrop" @click.self="closeDialog()">
+            <form class="o-dialog" @submit.prevent="submitShortage()">
+                <div class="o-dialog-header"><h4 x-text="shortForm.id ? 'تعديل طلب نواقص' : 'تسجيل صنف ناقص'"></h4><button type="button" class="btn btn-link btn-icon" @click="closeDialog()"><i class="fa-solid fa-xmark"></i></button></div>
+                <div class="o-dialog-body">
+                    <div class="o-field-row"><label class="o-field-label">الصنف المطلوب</label><div class="o-field-value"><input class="o-input" :class="!shortForm.item ? 'o-required' : ''" x-model="shortForm.item" @input="shortForm.code = ''; shortItemSearch = shortForm.item" placeholder="اسم الصنف كما طلبه العميل" data-short-item></div></div>
+                    <div class="o-short-results" x-show="shortItemResults.length && !shortForm.code">
+                        <template x-for="p in shortItemResults" :key="p.Code">
+                            <button type="button" class="o-dropdown-item" @click="pickShortItem(p)"><span x-text="p.Product_Name"></span> <span class="text-muted small ltr" x-text="p.Code"></span> <span class="badge" :class="U.num(p.Stock) <= 0 ? 'badge-danger' : 'badge-success'" x-text="'المتاح ' + U.int(p.Stock)"></span></button>
+                        </template>
+                    </div>
+                    <div class="small text-muted mb-2" x-show="shortForm.code"><i class="fa-solid fa-link"></i> مرتبط بالمنتج <span class="ltr" x-text="shortForm.code"></span> — سيتحول إلى «وصل» تلقائياً عند تسجيل فاتورة شراء له</div>
+                    <div class="o-inner-group cols-2">
+                        <div>
+                            <div class="o-field-row"><label class="o-field-label">الكمية</label><div class="o-field-value"><input type="number" min="1" class="o-input" x-model.number="shortForm.qty"></div></div>
+                            <div class="o-field-row"><label class="o-field-label">العميل</label><div class="o-field-value"><input class="o-input" x-model="shortForm.customer" list="dl-customers" @change="fillShortPhone()" placeholder="اختياري"></div></div>
+                        </div>
+                        <div>
+                            <div class="o-field-row"><label class="o-field-label">هاتف العميل</label><div class="o-field-value"><input class="o-input ltr" inputmode="tel" x-model="shortForm.phone" placeholder="للإبلاغ عند الوصول"></div></div>
+                            <div class="o-field-row"><label class="o-field-label">ملاحظة</label><div class="o-field-value"><input class="o-input" x-model="shortForm.note" placeholder="لون، موديل، سعر متوقع..."></div></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="o-dialog-footer">
+                    <button type="submit" class="btn btn-primary" :disabled="loading">حفظ</button>
+                    <button type="button" class="btn btn-secondary" @click="closeDialog()">إلغاء</button>
+                    <template x-if="shortForm.id">
+                        <button type="button" class="btn btn-link text-danger ms-auto" x-show="shortFormOpen" @click="cancelShortageForm()">إلغاء الطلب</button>
+                    </template>
                 </div>
             </form>
         </div>

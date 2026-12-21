@@ -239,7 +239,10 @@
             const inCart = U.sum(this.cart.filter(c => c.code === item.Code), c => c.qty);
             // selling below zero: allowed by the setting, or for an administrator (who confirms at checkout)
             const negOk = this.isAdmin || [true, 'true', 1, '1'].includes(this.cfg('allow_negative_stock', false));
-            if (avail <= 0 && !negOk) return this.showToast(U.num(item.Stock) > 0 ? 'المنتج غير متوفر في فرع ' + this.currentStore : 'عذراً، هذا المنتج غير متوفر حالياً بالمخزون', 'error');
+            if (avail <= 0 && !negOk) {
+                const msg = U.num(item.Stock) > 0 ? 'المنتج غير متوفر في فرع ' + this.currentStore : 'هذا المنتج غير متوفر حالياً بالمخزون';
+                return this.showConfirm(msg + ' — تسجيله في النواقص كطلب عميل؟', () => this.newShortage({ item: item.Product_Name, code: item.Code }), false);
+            }
             if (inCart >= avail && !negOk) return this.showToast('الكمية المطلوبة تتجاوز المخزون المتاح', 'warning');
             if (inCart >= avail) this.showToast('تنبيه: الكمية تتجاوز المخزون المتاح (' + Math.max(0, avail) + ')', 'warning');
             const tracked = this.isTracked(item);
