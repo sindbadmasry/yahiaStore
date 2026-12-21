@@ -16,7 +16,7 @@ window.APPS = [
     { id: 'installments', name: 'الأقساط', icon: 'fa-hand-holding-dollar', color: '#1AA39A', admin: true, menus: [{ action: 'installments.due', label: 'الاستحقاقات' }, { action: 'installments.contracts', label: 'العقود' }] },
     { id: 'purchases', name: 'المشتريات', icon: 'fa-truck-fast', color: '#E8913A', admin: true, menus: [{ action: 'purchases.invoices', label: 'فواتير المشتريات' }, { action: 'purchases.returns', label: 'المرتجعات' }, { action: 'purchases.suppliers', label: 'الموردون' }] },
     { id: 'wallets', name: 'المحافظ', icon: 'fa-wallet', color: '#2D9C5A', menus: [{ action: 'wallets.quick', label: 'عملية سريعة' }, { action: 'wallets.list', label: 'المحافظ' }, { action: 'wallets.transactions', label: 'الحركات' }, { action: 'wallets.report', label: 'التقارير' }] },
-    { id: 'accounting', name: 'المحاسبة', icon: 'fa-scale-balanced', color: '#5A6ACF', admin: true, menus: [{ action: 'accounting.overview', label: 'الخزينة' }, { action: 'accounting.journal', label: 'دفتر اليومية' }, { action: 'accounting.expenses', label: 'المصروفات' }, { action: 'accounting.shifts', label: 'الورديات' }] },
+    { id: 'accounting', name: 'المحاسبة', icon: 'fa-scale-balanced', color: '#5A6ACF', admin: true, menus: [{ action: 'accounting.overview', label: 'الخزينة' }, { action: 'accounting.moves', label: 'القيود' }, { action: 'accounting.reports', label: 'التقارير المالية' }, { action: 'accounting.aging', label: 'أعمار الديون' }, { action: 'accounting.chart', label: 'دليل الحسابات' }, { action: 'accounting.journal', label: 'حركة النقدية' }, { action: 'accounting.expenses', label: 'المصروفات' }, { action: 'accounting.shifts', label: 'الورديات' }] },
     { id: 'reports', name: 'التقارير', icon: 'fa-chart-pie', color: '#B5527F', admin: true, menus: [{ action: 'reports.profit', label: 'الأرباح' }, { action: 'reports.products', label: 'تحليل المنتجات' }, { action: 'reports.sellers', label: 'البائعون والعمولات' }] },
     { id: 'settings', name: 'الإعدادات', icon: 'fa-gear', color: '#6B7280', admin: true, menus: [{ action: 'settings.general', label: 'عام' }, { action: 'settings.users', label: 'المستخدمون' }, { action: 'settings.audit', label: 'سجل التدقيق' }] }
 ];
@@ -653,8 +653,50 @@ window.RegistryMixin = {
 
             // ------------------------------------------------------------- Accounting
             { id: 'accounting.overview', app: 'accounting', title: 'الخزينة', template: 'treasury' },
+            { id: 'accounting.reports', app: 'accounting', title: 'التقارير المالية', template: 'finreports' },
+            { id: 'accounting.aging', app: 'accounting', title: 'أعمار الديون', template: 'aging' },
             {
-                id: 'accounting.journal', app: 'accounting', title: 'دفتر اليومية', views: ['list'],
+                id: 'accounting.moves', app: 'accounting', title: 'القيود المحاسبية', views: ['list'],
+                records: () => app.moves,
+                searchFields: ['label', 'ref', 'journal'],
+                dateField: 'date',
+                defaultSort: { key: 'date', dir: 'desc' },
+                defaultFilters: ['_d_month'],
+                filters: [
+                    { id: 'manual', label: 'قيود يدوية', group: 'j', fn: r => r.journal === 'قيود يدوية' },
+                    { id: 'auto', label: 'قيود العمليات', group: 'j', fn: r => r.journal !== 'قيود يدوية' }
+                ],
+                groupBys: [{ id: 'journal', label: 'اليومية', fn: r => r.journal }, { id: 'day', label: 'اليوم', fn: r => r.day, sortDesc: true }, { id: 'month', label: 'الشهر', fn: r => r.day.slice(0, 7), sortDesc: true }],
+                columns: [
+                    { key: 'date', label: 'التاريخ', type: 'date' },
+                    { key: 'ref', label: 'المرجع', cls: 'ltr text-muted', mobile: false },
+                    { key: 'journal', label: 'اليومية', type: 'badge', badge: r => ({ text: r.journal, cls: r.journal === 'قيود يدوية' ? 'badge-warning' : 'badge-brand' }) },
+                    { key: 'label', label: 'البيان', cls: 'fw-semibold' },
+                    { key: 'accts', label: 'الحسابات', mobile: false, value: r => r.lines.map(l => app.accountName(l.a)).filter((v, i, a) => a.indexOf(v) === i).join('، ') },
+                    money('amount', 'المبلغ')
+                ],
+                open: r => app.openMove(r),
+                create: { label: 'قيد يدوي', fn: () => app.newJournalEntry() }
+            },
+            {
+                id: 'accounting.chart', app: 'accounting', title: 'دليل الحسابات', views: ['list'],
+                records: () => app.chartRows,
+                searchFields: ['code', 'name', 'typeLabel'],
+                defaultSort: { key: 'code', dir: 'asc' },
+                defaultGroupBy: 'type',
+                groupBys: [{ id: 'type', label: 'النوع', fn: r => r.typeLabel, order: Object.values(window.COA.TYPES) }],
+                columns: [
+                    { key: 'code', label: 'الرقم', cls: 'ltr fw-semibold' },
+                    { key: 'name', label: 'الحساب' },
+                    { key: 'typeLabel', label: 'النوع', mobile: false },
+                    { key: 'kind', label: '', mobile: false, type: 'badge', badge: r => r.control ? { text: 'تلقائي', cls: 'badge-info' } : r.custom ? { text: 'مضاف', cls: 'badge-warning' } : { text: 'يدوي', cls: 'badge-secondary' } },
+                    money('balance', 'الرصيد الحالي', { sum: false })
+                ],
+                open: r => app.openAccountLedger(r.code),
+                create: { label: 'حساب جديد', fn: () => app.newAccount() }
+            },
+            {
+                id: 'accounting.journal', app: 'accounting', title: 'حركة النقدية', views: ['list'],
                 records: () => app.journal,
                 searchFields: ['label', 'journal', 'user'],
                 dateField: 'date',

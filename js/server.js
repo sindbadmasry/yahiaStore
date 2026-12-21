@@ -13,11 +13,12 @@
     const MAIN_STORE = 'الرئيسي';
     const TABLES = ['Inventory', 'Maintenance', 'Wallets', 'Sales', 'Settings', 'Users', 'Expenses', 'Customers', 'Installments',
         'Suppliers', 'Purchases', 'SupplierPayments', 'InstPayments', 'Returns', 'Serials', 'StockCounts', 'Shifts', 'Audit',
-        'Config', 'BranchStock', 'Transfers', 'ProductExtras', 'MaintLog', 'WalletAccounts', 'WalletChecks', 'Counters', 'PurchaseReturns', 'Shortages'];
+        'Config', 'BranchStock', 'Transfers', 'ProductExtras', 'MaintLog', 'WalletAccounts', 'WalletChecks', 'Counters', 'PurchaseReturns', 'Shortages',
+        'CustPayments', 'CashAdjustments', 'JournalEntries', 'Accounts'];
     const ADMIN_TABLES = ['Audit'];
     const NO_RESTORE = ['Users', 'Audit', 'Counters'];
     /** Documents that get a sequential, gap-free number (per year) once they reach the server. */
-    const NUMBERED = { Sales: { key: 'Invoice_ID', prefix: 'INV' }, Returns: { key: 'ID', prefix: 'RET' }, Purchases: { key: 'ID', prefix: 'PUR' }, PurchaseReturns: { key: 'ID', prefix: 'PRT' } };
+    const NUMBERED = { Sales: { key: 'Invoice_ID', prefix: 'INV' }, Returns: { key: 'ID', prefix: 'RET' }, Purchases: { key: 'ID', prefix: 'PUR' }, PurchaseReturns: { key: 'ID', prefix: 'PRT' }, JournalEntries: { key: 'ID', prefix: 'JE' }, CustPayments: { key: 'ID', prefix: 'RCV' } };
     const USER_DOMAIN = '@users.2m-erp.app';
 
     let app = null, auth = null, db = null, FV = null, emulator = null;
@@ -324,6 +325,25 @@
         return Math.round(((oldQty * oldCost + qty * unitCost) / (oldQty + qty)) * 10000) / 10000;
     }
 
+    // ---------------- VAT and closed periods
+    /** VAT rate in percent (0 = VAT not used). Sales prices include it; purchase costs are before it. */
+    const vatRate = () => Math.min(100, Math.max(0, num(cfgValue('vat_rate'))));
+    /** VAT contained in an amount that includes it. */
+    const vatIn = (amount, rate) => (rate > 0 ? round2(num(amount) * rate / (100 + rate)) : 0);
+    const lockDate = () => String(cfgValue('lock_date') || '').slice(0, 10);
+    /** Error when a date (ISO / YYYY-MM-DD) falls in a closed period. */
+    function lockedFail(date) {
+        const l = lockDate();
+        const k = String(date || todayKey()).slice(0, 10);
+        return l && k <= l ? fail('الفترة حتى ' + l + ' مقفلة محاسبياً: لا يمكن تسجيل أو تعديل عمليات بتاريخ ' + k) : null;
+    }
+    /** Operations that post money or stock: refused while today is inside a closed period. */
+    const LEDGER_ACTIONS = ['processSale', 'voidSale', 'processReturn', 'addExpense', 'walletTransaction', 'walletTransfer', 'reconcileWallet', 'reverseWalletTx',
+        'payInstallment', 'paySupplier', 'savePurchaseInvoice', 'returnPurchase', 'saveJournalEntry', 'reverseJournalEntry', 'receiveCustomerPayment', 'saveStockCount',
+        'saveNewInstallmentContract', 'closeShift', 'addMaintPart', 'removeMaintPart'];
+    const ACCOUNT_TYPES = ['asset', 'liability', 'equity', 'income', 'expense'];
+    const accountOf = code => (window.COA ? COA.ACCOUNTS.find(a => a.code === String(code)) : null) || byKey('Accounts', 'Code', String(code));
+
     const SHORT_OPEN = 'مطلوب';
     const SHORT_STATUSES = ['مطلوب', 'تم الطلب', 'وصل', 'تم إبلاغ العميل', 'ملغي'];
     const ACTIONS = {
@@ -393,7 +413,7 @@
                 if (i.serial) { o.serial = String(i.serial).trim(); o.warrantyMonths = num(i.warrantyMonths); }
                 return o;
             });
-            B.set('Sales', id, B.stamp({ Invoice_ID: id, Date: B.t, Customer: customer, Payment_Type: type, Total: total, Paid: paid, Wallet_Name: walletName, Contract_ID: contractId, Items_JSON: JSON.stringify(lines), Funds_Updated: upd, Gross: gross, Discount: discount, Invoice_Discount: invDisc, Payments_JSON: payments.length ? JSON.stringify(payments) : '', Negative_Stock: short.length ? short.map(x => x.code).join(',') : '' }), false);
+            B.set('Sales', id, B.stamp({ Invoice_ID: id, Date: B.t, Customer: customer, Payment_Type: type, Total: total, Paid: paid, Wallet_Name: walletName, Contract_ID: contractId, Items_JSON: JSON.stringify(lines), Funds_Updated: upd, Gross: gross, Discount: discount, Invoice_Discount: invDisc, Payments_JSON: payments.length ? JSON.stringify(payments) : '', Negative_Stock: short.length ? short.map(x => x.code).join(',') : '', VAT: vatIn(total, vatRate()), VAT_Rate: vatRate() }), false);
             lines.forEach(it => {
                 B.stock(it.code, -it.qty);
                 if (it.serial) markSerialSold(B, it, id, customer);
@@ -406,6 +426,7 @@
             const s = byKey('Sales', 'Invoice_ID', d.id);
             if (!s) return fail('الفاتورة غير موجودة');
             if (s.Voided) return fail('الفاتورة ملغاة من قبل');
+            const lk = lockedFail(s.Date); if (lk) return lk;
             if (cache.Returns.some(r => String(r.Invoice_ID) === String(s.Invoice_ID))) return fail('على الفاتورة مرتجعات: لا يمكن إلغاؤها، استخدم المرتجع');
             const contract = s.Contract_ID ? byKey('Installments', 'ID', s.Contract_ID) : null;
             if (contract && num(contract.Paid) > 0) return fail('تم تحصيل أقساط على هذه الفاتورة: لا يمكن إلغاؤها');
@@ -465,7 +486,8 @@
             const id = newId('RET');
             B.set('Returns', id, B.stamp({
                 ID: id, Date: B.t, Invoice_ID: d.invoiceId || '', Customer: d.customer || '', Items_JSON: JSON.stringify(items),
-                Total: total, Cost: round2(cost), Refund_Method: method, Wallet_Name: d.walletName || '', Reason: d.reason || ''
+                Total: total, Cost: round2(cost), Refund_Method: method, Wallet_Name: d.walletName || '', Reason: d.reason || '',
+                VAT: vatIn(total, sale ? num(sale.VAT_Rate) : vatRate()), VAT_Rate: sale ? num(sale.VAT_Rate) : vatRate()
             }), false);
             return { id, total };
         },
@@ -530,8 +552,21 @@
         },
         updateMaintenance(d, B) {
             const id = d.id || d.key;
-            if (!byKey('Maintenance', 'ID', id)) return fail('طلب الصيانة غير موجود');
+            const m = byKey('Maintenance', 'ID', id);
+            if (!m) return fail('طلب الصيانة غير موجود');
             const rec = {};
+            // delivery: the repair is paid now (once), into the drawer or a wallet
+            if (d.status && /تسليم|Delivered/i.test(d.status) && !m.Collected) {
+                const amount = round2(d.collectAmount !== undefined && d.collectAmount !== '' ? d.collectAmount : (d.finalCost !== undefined && d.finalCost !== '' ? d.finalCost : (m.Final_Cost || m.Expected_Cost)));
+                if (amount < 0) return fail('مبلغ التحصيل غير صحيح');
+                const method = d.collectMethod === 'Wallet' ? 'Wallet' : 'Cash';
+                if (amount > 0) {
+                    const lk = lockedFail(); if (lk) return lk;
+                    if (method === 'Wallet') { if (!d.walletName) return fail('حدد المحفظة'); B.wallet(d.walletName, IN, amount, 'صيانة ' + id, 'maintenance'); }
+                    else B.cash(amount);
+                }
+                Object.assign(rec, { Collected: true, Paid_Amount: amount, Pay_Method: method, Wallet_Name: method === 'Wallet' ? d.walletName : '', Collected_Date: B.t, Collected_By: B.ctx.user, Collected_Store: B.ctx.store, VAT: vatIn(amount, vatRate()), VAT_Rate: vatRate() });
+            }
             if (d.status) rec.Status = d.status;
             if (d.finalCost !== undefined && d.finalCost !== '') rec.Final_Cost = num(d.finalCost);
             if (d.technician !== undefined) rec.Technician = d.technician;
@@ -557,6 +592,10 @@
             const deny = isAdminOnly(c); if (deny) return deny;
             if (!d.key) return fail('المفتاح مطلوب');
             const key = d.key === 'Shop_Cash' ? cashKey(B.ctx.store) : d.key;
+            if (/^Shop_Cash/.test(key)) {
+                const old = num((byKey('Settings', 'Key', key) || {}).Value), val = round2(d.value);
+                if (round2(val - old)) B.add('CashAdjustments', B.stamp({ ID: newId('CA'), Date: B.t, Old: old, New: val, Diff: round2(val - old), Source: 'manual', Note: d.note || 'تسوية رصيد الدرج' }));
+            }
             B.set('Settings', key, { Key: key, Value: /^Shop_Cash/.test(key) ? num(d.value) : d.value });
             return {};
         },
@@ -683,7 +722,12 @@
             if (!s || s.Status !== 'Open') return fail('الوردية غير موجودة أو مغلقة');
             const expected = num(d.expected), counted = num(d.counted);
             B.set('Shifts', d.id, { Close_Time: B.t, Expected_Cash: expected, Counted_Cash: counted, Difference: round2(counted - expected), Notes: [s.Notes, d.note].filter(Boolean).join(' | '), Status: 'Closed', Closed_By: B.ctx.user });
-            if (d.adjustCash) { const k = cashKey(s.Store || B.ctx.store); B.set('Settings', k, { Key: k, Value: counted }); }
+            if (d.adjustCash) {
+                const k = cashKey(s.Store || B.ctx.store);
+                const old = num((byKey('Settings', 'Key', k) || {}).Value);
+                if (round2(counted - old)) B.add('CashAdjustments', Object.assign(B.stamp({ ID: newId('CA'), Date: B.t, Old: old, New: counted, Diff: round2(counted - old), Source: 'shift', Shift_ID: s.ID, Note: 'جرد نقدية عند إغلاق الوردية' }), { Store: s.Store || B.ctx.store }));
+                B.set('Settings', k, { Key: k, Value: counted });
+            }
             return { difference: counted - expected };
         },
 
@@ -783,12 +827,84 @@
             B.set('Shortages', r.ID, { Status: d.status, Status_Date: B.t, Status_By: (c && c.user) || '' });
             return {};
         },
+        // ---------------- customer payments (credit sales)
+        receiveCustomerPayment(d, B) {
+            const name = String(d.customer || '').trim();
+            const amount = round2(d.amount);
+            if (!name || name === 'عميل نقدي') return fail('حدد العميل');
+            if (amount <= 0) return fail('أدخل المبلغ');
+            const method = d.method === 'Wallet' ? 'Wallet' : 'Cash';
+            if (method === 'Wallet' && !d.walletName) return fail('اختر المحفظة');
+            const id = newId('CP');
+            B.set('CustPayments', id, B.stamp({ ID: id, Date: B.t, Customer: name, Amount: amount, Method: method, Wallet_Name: method === 'Wallet' ? d.walletName : '', Note: d.note || '' }), false);
+            if (method === 'Cash') B.cash(amount); else B.wallet(d.walletName, IN, amount, 'تحصيل من ' + name, 'customer');
+            return { id };
+        },
+
+        // ---------------- accounting (manual entries, extra accounts)
+        saveJournalEntry(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const date = String(d.date || todayKey()).slice(0, 10);
+            const lk = lockedFail(date); if (lk) return lk;
+            const lines = list(d.lines).map(l => ({ account: String(l.account || ''), debit: round2(l.debit), credit: round2(l.credit), note: String(l.note || '') }))
+                .filter(l => l.account && (l.debit || l.credit));
+            if (lines.length < 2) return fail('القيد يحتاج سطرين على الأقل');
+            for (const l of lines) {
+                const a = accountOf(l.account);
+                if (!a) return fail('حساب غير معروف: ' + l.account);
+                if (a.control) return fail('الحساب «' + a.name + '» يُحرَّك من عملياته فقط (بيع، شراء، محفظة...) وليس بقيد يدوي');
+                if (l.debit < 0 || l.credit < 0 || (l.debit && l.credit)) return fail('كل سطر مدين أو دائن فقط بمبلغ موجب');
+            }
+            const dr = round2(lines.reduce((t, l) => t + l.debit, 0)), cr = round2(lines.reduce((t, l) => t + l.credit, 0));
+            if (Math.abs(dr - cr) > 0.009) return fail('القيد غير متوازن: المدين ' + dr + ' والدائن ' + cr);
+            const label = String(d.label || '').trim();
+            if (!label) return fail('اكتب بيان القيد');
+            const cashNet = round2(lines.filter(l => l.account === '1010').reduce((t, l) => t + l.debit - l.credit, 0));
+            if (cashNet) B.cash(cashNet);
+            const id = newId('JE');
+            const t = new Date();
+            B.set('JournalEntries', id, B.stamp({
+                ID: id, Date: date === todayKey() ? B.t : date + 'T' + pad(t.getHours()) + ':' + pad(t.getMinutes()) + ':00', Label: label, Ref: String(d.ref || ''),
+                Lines_JSON: JSON.stringify(lines), Total: dr, Reversal_Of: d.reversal || ''
+            }), false);
+            return { id };
+        },
+        reverseJournalEntry(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const je = byKey('JournalEntries', 'ID', d.id);
+            if (!je) return fail('القيد غير موجود');
+            if (je.Reversed) return fail('تم عكس هذا القيد من قبل');
+            if (je.Reversal_Of) return fail('لا يمكن عكس قيد عكسي');
+            const lines = list(je.Lines_JSON).map(l => ({ account: l.account, debit: num(l.credit), credit: num(l.debit), note: l.note }));
+            const res = ACTIONS.saveJournalEntry({ date: todayKey(), label: 'عكس قيد ' + (je.Doc_No || je.ID) + (d.reason ? ' - ' + d.reason : ''), lines, reversal: je.ID }, B, c);
+            if (res.success === false) return res;
+            B.set('JournalEntries', je._id, { Reversed: true, Reversed_By: B.ctx.user, Reversed_At: B.t });
+            return res;
+        },
+        saveAccount(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const code = String(d.code || '').trim(), name = String(d.name || '').trim();
+            if (!/^[1-5]\d{3}$/.test(code)) return fail('رقم الحساب 4 أرقام يبدأ برقم نوعه (1 أصول … 5 مصروفات)');
+            if (!name) return fail('اسم الحساب مطلوب');
+            const type = ACCOUNT_TYPES[Number(code[0]) - 1];
+            const sys = window.COA && COA.ACCOUNTS.find(a => a.code === code);
+            if (sys) return fail('رقم الحساب محجوز لحساب النظام «' + sys.name + '»');
+            const exists = byKey('Accounts', 'Code', code);
+            if (exists && !d.editing) return fail('رقم الحساب مستخدم');
+            B.set('Accounts', code, { Code: code, Name: name, Type: type, Active: d.active !== false });
+            return { code };
+        },
+
         savePurchaseInvoice(d, B) {
             const s = byKey('Suppliers', 'ID', d.supplierId);
             if (!s) return fail('حدد المورد');
             const items = list(d.items).filter(i => num(i.qty) > 0);
             if (!items.length) return fail('أضف صنفاً واحداً على الأقل');
-            const total = round2(d.total !== undefined ? d.total : items.reduce((t, i) => t + num(i.cost) * num(i.qty), 0));
+            const rate = d.vat === false || d.vat === 'false' ? 0 : vatRate();
+            const subtotal = round2(items.reduce((t, i) => t + num(i.cost) * num(i.qty), 0));
+            const vat = round2(subtotal * rate / 100);
+            const total = rate ? round2(subtotal + vat) : round2(d.total !== undefined ? d.total : subtotal);
+            if (d.date) { const lk = lockedFail(d.date); if (lk) return lk; }
             const paid = d.paymentType === 'Credit' ? Math.min(total, round2(d.paid)) : total;
             const debt = round2(total - paid);
             const id = newId('P');
@@ -796,7 +912,8 @@
             const date = d.date && d.date !== todayKey() ? d.date + 'T' + pad(t.getHours()) + ':' + pad(t.getMinutes()) + ':00' : B.t;
             B.set('Purchases', id, B.stamp({
                 ID: id, Date: date, Supplier_ID: s.ID, Supplier_Name: s.Name, Total: total, Paid: paid,
-                Payment_Type: d.paymentType === 'Credit' ? 'Credit' : 'Cash', Items: JSON.stringify(items), Note: d.note || ''
+                Payment_Type: d.paymentType === 'Credit' ? 'Credit' : 'Cash', Items: JSON.stringify(items), Note: d.note || '',
+                Subtotal: rate ? subtotal : total, VAT: vat, VAT_Rate: rate
             }), false);
             const qtyIn = {};
             items.forEach(it => {
@@ -837,12 +954,14 @@
                 total += it.cost * num(it.qty);
                 if (storeQty(it.code, pur.Store || B.ctx.store) < num(it.qty) && !allowNegative()) return fail('رصيد ' + (it.name || it.code) + ' في المخزون أقل من الكمية المرتجعة');
             }
-            total = round2(total);
+            const pRate = num(pur.VAT_Rate);
+            const pVat = round2(total * pRate / 100);
+            total = round2(total + pVat);
             const method = d.refundMethod === 'Cash' ? 'Cash' : 'Debt';
             const id = newId('PR');
             B.set('PurchaseReturns', id, B.stamp({
                 ID: id, Date: B.t, Purchase_ID: pur.ID, Supplier_ID: pur.Supplier_ID, Supplier_Name: pur.Supplier_Name || '',
-                Items_JSON: JSON.stringify(items.map(i => ({ code: String(i.code), name: i.name || '', qty: num(i.qty), cost: i.cost }))), Total: total, Refund_Method: method, Reason: d.reason || ''
+                Items_JSON: JSON.stringify(items.map(i => ({ code: String(i.code), name: i.name || '', qty: num(i.qty), cost: i.cost }))), Total: total, Refund_Method: method, Reason: d.reason || '', VAT: pVat, VAT_Rate: pRate
             }), false);
             items.forEach(i => B.stock(i.code, -num(i.qty), pur.Store || B.ctx.store));
             if (method === 'Cash') B.cash(total, pur.Store || B.ctx.store);
@@ -920,7 +1039,7 @@
 
     /** Run a business operation. ctx: { user, store, uid, isAdmin }. */
     // ------------------------------------------------------------------ sequential numbering
-    const NUMBER_AFTER = { processSale: { table: 'Sales', res: 'invoiceId' }, processReturn: { table: 'Returns', res: 'id' }, savePurchaseInvoice: { table: 'Purchases', res: 'id' }, returnPurchase: { table: 'PurchaseReturns', res: 'id' } };
+    const NUMBER_AFTER = { processSale: { table: 'Sales', res: 'invoiceId' }, processReturn: { table: 'Returns', res: 'id' }, savePurchaseInvoice: { table: 'Purchases', res: 'id' }, returnPurchase: { table: 'PurchaseReturns', res: 'id' }, saveJournalEntry: { table: 'JournalEntries', res: 'id' }, reverseJournalEntry: { table: 'JournalEntries', res: 'id' }, receiveCustomerPayment: { table: 'CustPayments', res: 'id' } };
     /** Give a document the next number of its series (transaction: gap-free, safe across devices). */
     async function assignNumber(table, id) {
         const cfg = NUMBERED[table];
@@ -960,6 +1079,7 @@
         const fn = ACTIONS[action];
         if (!fn) return fail('عملية غير معروفة: ' + action);
         if (!auth.currentUser) return fail('انتهت الجلسة، سجّل الدخول مرة أخرى');
+        if (LEDGER_ACTIONS.includes(action)) { const lk = lockedFail(); if (lk) return lk; }
         try {
             const B = new Batch(ctx);
             const res = (await fn(Object.assign({}, data), B, ctx)) || {};

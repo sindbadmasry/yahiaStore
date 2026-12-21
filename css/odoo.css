@@ -967,3 +967,12 @@ button.o-tag:hover { background: var(--o-action-light); color: var(--o-action); 
 .o-short-results { border: 1px solid var(--o-border, #dee2e6); border-radius: 6px; margin: -4px 0 10px; max-height: 220px; overflow-y: auto; }
 .o-short-results .o-dropdown-item { display: flex; gap: 8px; align-items: center; width: 100%; }
 .o-short-results .badge { margin-inline-start: auto; }
+
+/* Financial statements */
+.o-fin .o-pivot th, .o-fin .o-pivot td { white-space: nowrap; }
+.o-pivot tr.o-st-head th { background: var(--o-bg-light, #f4f5f7); color: var(--o-brand); font-weight: 700; text-align: start; }
+.o-pivot tr.o-st-total th, .o-pivot tr.o-st-total td { font-weight: 700; border-top: 1px solid var(--o-border, #dee2e6); }
+.o-pivot tr.o-st-grand th, .o-pivot tr.o-st-grand td { font-weight: 800; font-size: 1.05em; border-top: 2px solid var(--o-brand); }
+.o-statement .o-pivot td:first-child { padding-inline-start: 24px; }
+.o-trial thead th { text-align: center; }
+.o-aging td.num, .o-trial td.num { min-width: 90px; }
