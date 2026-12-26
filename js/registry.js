@@ -8,16 +8,16 @@
 window.APPS = [
     { id: 'dashboard', name: 'لوحة المعلومات', icon: 'fa-chart-line', color: '#017E84', menus: [{ action: 'dashboard.main', label: 'نظرة عامة' }] },
     { id: 'pos', name: 'نقطة البيع', icon: 'fa-cash-register', color: '#E46F78', menus: [] },
-    { id: 'sales', name: 'المبيعات', icon: 'fa-file-invoice-dollar', color: '#F1A33F', menus: [{ action: 'sales.orders', label: 'الفواتير' }, { action: 'sales.returns', label: 'المرتجعات' }, { action: 'sales.voided', label: 'الملغاة', admin: true }, { action: 'sales.lines', label: 'تحليل المبيعات' }] },
-    { id: 'inventory', name: 'المخزون', icon: 'fa-boxes-stacked', color: '#7C6CBF', admin: true, menus: [{ action: 'inventory.products', label: 'المنتجات' }, { action: 'inventory.reorder', label: 'إعادة الطلب' }, { action: 'inventory.counts', label: 'الجرد' }, { action: 'inventory.serials', label: 'السيريال والضمان' }, { action: 'inventory.transfers', label: 'تحويلات الفروع' }, { action: 'inventory.valuation', label: 'تقييم المخزون' }] },
-    { id: 'shortages', name: 'النواقص', icon: 'fa-clipboard-list', color: '#C2410C', menus: [{ action: 'shortages.requests', label: 'طلبات العملاء' }, { action: 'shortages.items', label: 'أصناف ناقصة' }] },
-    { id: 'maintenance', name: 'الصيانة', icon: 'fa-screwdriver-wrench', color: '#3E87C4', menus: [{ action: 'maintenance.requests', label: 'طلبات الصيانة' }] },
-    { id: 'customers', name: 'العملاء', icon: 'fa-address-book', color: '#E26B6B', admin: true, menus: [{ action: 'customers.list', label: 'العملاء' }] },
-    { id: 'installments', name: 'الأقساط', icon: 'fa-hand-holding-dollar', color: '#1AA39A', admin: true, menus: [{ action: 'installments.due', label: 'الاستحقاقات' }, { action: 'installments.contracts', label: 'العقود' }] },
-    { id: 'purchases', name: 'المشتريات', icon: 'fa-truck-fast', color: '#E8913A', admin: true, menus: [{ action: 'purchases.invoices', label: 'فواتير المشتريات' }, { action: 'purchases.returns', label: 'المرتجعات' }, { action: 'purchases.suppliers', label: 'الموردون' }] },
+    { id: 'sales', name: 'المبيعات', icon: 'fa-file-invoice-dollar', color: '#F1A33F', menus: [{ action: 'sales.orders', label: 'الفواتير' }, { action: 'sales.returns', label: 'المرتجعات' }, { action: 'sales.voided', label: 'الملغاة', admin: true }, { action: 'sales.lines', label: 'تحليل المبيعات' }, { action: 'sales.reporting', label: 'التقارير', admin: true }] },
+    { id: 'inventory', name: 'المخزون', icon: 'fa-boxes-stacked', color: '#7C6CBF', admin: true, menus: [{ action: 'inventory.products', label: 'المنتجات' }, { action: 'inventory.reorder', label: 'إعادة الطلب' }, { action: 'inventory.counts', label: 'الجرد' }, { action: 'inventory.serials', label: 'السيريال والضمان' }, { action: 'inventory.transfers', label: 'تحويلات الفروع' }, { action: 'inventory.valuation', label: 'تقييم المخزون' }, { action: 'inventory.reporting', label: 'التقارير', admin: true }] },
+    { id: 'shortages', name: 'النواقص', icon: 'fa-clipboard-list', color: '#C2410C', menus: [{ action: 'shortages.requests', label: 'طلبات العملاء' }, { action: 'shortages.items', label: 'أصناف ناقصة' }, { action: 'shortages.reporting', label: 'التقارير', admin: true }] },
+    { id: 'maintenance', name: 'الصيانة', icon: 'fa-screwdriver-wrench', color: '#3E87C4', menus: [{ action: 'maintenance.requests', label: 'طلبات الصيانة' }, { action: 'maintenance.reporting', label: 'التقارير', admin: true }] },
+    { id: 'customers', name: 'العملاء', icon: 'fa-address-book', color: '#E26B6B', admin: true, menus: [{ action: 'customers.list', label: 'العملاء' }, { action: 'customers.reporting', label: 'التقارير', admin: true }] },
+    { id: 'installments', name: 'الأقساط', icon: 'fa-hand-holding-dollar', color: '#1AA39A', admin: true, menus: [{ action: 'installments.due', label: 'الاستحقاقات' }, { action: 'installments.contracts', label: 'العقود' }, { action: 'installments.reporting', label: 'التقارير', admin: true }] },
+    { id: 'purchases', name: 'المشتريات', icon: 'fa-truck-fast', color: '#E8913A', admin: true, menus: [{ action: 'purchases.invoices', label: 'فواتير المشتريات' }, { action: 'purchases.returns', label: 'المرتجعات' }, { action: 'purchases.suppliers', label: 'الموردون' }, { action: 'purchases.reporting', label: 'التقارير', admin: true }] },
     { id: 'wallets', name: 'المحافظ', icon: 'fa-wallet', color: '#2D9C5A', menus: [{ action: 'wallets.quick', label: 'عملية سريعة' }, { action: 'wallets.list', label: 'المحافظ' }, { action: 'wallets.transactions', label: 'الحركات' }, { action: 'wallets.report', label: 'التقارير' }] },
-    { id: 'accounting', name: 'المحاسبة', icon: 'fa-scale-balanced', color: '#5A6ACF', admin: true, menus: [{ action: 'accounting.overview', label: 'الخزينة' }, { action: 'accounting.moves', label: 'القيود' }, { action: 'accounting.reports', label: 'التقارير المالية' }, { action: 'accounting.aging', label: 'أعمار الديون' }, { action: 'accounting.chart', label: 'دليل الحسابات' }, { action: 'accounting.journal', label: 'حركة النقدية' }, { action: 'accounting.expenses', label: 'المصروفات' }, { action: 'accounting.shifts', label: 'الورديات' }] },
-    { id: 'reports', name: 'التقارير', icon: 'fa-chart-pie', color: '#B5527F', admin: true, menus: [{ action: 'reports.profit', label: 'الأرباح' }, { action: 'reports.products', label: 'تحليل المنتجات' }, { action: 'reports.sellers', label: 'البائعون والعمولات' }] },
+    { id: 'accounting', name: 'المحاسبة', icon: 'fa-scale-balanced', color: '#5A6ACF', admin: true, menus: [{ action: 'accounting.overview', label: 'الخزينة' }, { action: 'accounting.moves', label: 'القيود' }, { action: 'accounting.reports', label: 'التقارير المالية' }, { action: 'accounting.aging', label: 'أعمار الديون' }, { action: 'accounting.chart', label: 'دليل الحسابات' }, { action: 'accounting.journal', label: 'حركة النقدية' }, { action: 'accounting.expenses', label: 'المصروفات' }, { action: 'accounting.shifts', label: 'الورديات' }, { action: 'accounting.reporting', label: 'التقارير', admin: true }] },
+    { id: 'reports', name: 'التقارير', icon: 'fa-chart-pie', color: '#B5527F', admin: true, menus: [{ action: 'reports.center', label: 'كل التقارير' }, { action: 'reports.profit', label: 'الأرباح' }, { action: 'reports.products', label: 'تحليل المنتجات' }, { action: 'reports.sellers', label: 'البائعون والعمولات' }] },
     { id: 'settings', name: 'الإعدادات', icon: 'fa-gear', color: '#6B7280', admin: true, menus: [{ action: 'settings.general', label: 'عام' }, { action: 'settings.users', label: 'المستخدمون' }, { action: 'settings.audit', label: 'سجل التدقيق' }] }
 ];
 
@@ -135,6 +135,7 @@ window.RegistryMixin = {
                 searchFields: ['Customer', r => app.saleRef(r), 'Invoice_ID', 'Voided_By', 'Void_Reason'],
                 dateField: 'Date',
                 defaultSort: { key: 'Voided_At', dir: 'desc' },
+                groupBys: [{ id: 'by', label: 'ألغاها', fn: r => r.Voided_By || '—' }, { id: 'seller', label: 'البائع', fn: r => r.User || '—' }, { id: 'reason', label: 'السبب', fn: r => r.Void_Reason || 'بدون سبب' }, { id: 'month', label: 'الشهر', fn: r => U.toDayKey(r.Date).slice(0, 7), sortDesc: true }],
                 columns: [
                     { key: 'ref', label: 'الرقم', value: r => app.saleRef(r), cls: 'fw-semibold' },
                     { key: 'Date', label: 'تاريخ الفاتورة', type: 'datetime' },
@@ -236,6 +237,8 @@ window.RegistryMixin = {
                 searchFields: ['ID', 'User', 'Note'],
                 dateField: 'Date',
                 defaultSort: { key: 'Date', dir: 'desc' },
+                filters: [{ id: 'applied', label: 'تمت التسوية', group: 'a', fn: r => /true/i.test(String(r.Applied)) }, { id: 'draft', label: 'بدون تسوية', group: 'a', fn: r => !/true/i.test(String(r.Applied)) }, { id: 'short', label: 'به عجز', fn: r => U.num(r.Diff_Qty) < 0 }],
+                groupBys: [{ id: 'user', label: 'بواسطة', fn: r => r.User || '—' }, { id: 'state', label: 'الحالة', fn: r => /true/i.test(String(r.Applied)) ? 'تمت التسوية' : 'بدون تسوية' }, { id: 'month', label: 'الشهر', fn: r => U.toDayKey(r.Date).slice(0, 7), sortDesc: true }],
                 columns: [
                     { key: 'ID', label: 'الرقم', cls: 'fw-semibold' },
                     { key: 'Date', label: 'التاريخ', type: 'datetime' },
@@ -571,6 +574,8 @@ window.RegistryMixin = {
                 searchFields: ['ID', 'Doc_No', 'Supplier_Name', 'Reason', 'User'],
                 dateField: 'Date',
                 defaultSort: { key: 'Date', dir: 'desc' },
+                filters: [{ id: 'cash', label: 'استرداد نقدي', group: 'm', fn: r => r.Refund_Method === 'Cash' }, { id: 'acc', label: 'خصم من الحساب', group: 'm', fn: r => r.Refund_Method !== 'Cash' }],
+                groupBys: [{ id: 'supplier', label: 'المورد', fn: r => r.Supplier_Name || '—' }, { id: 'method', label: 'الاسترداد', fn: r => r.Refund_Method === 'Cash' ? 'نقدي' : 'خصم من الحساب' }, { id: 'reason', label: 'السبب', fn: r => r.Reason || 'بدون سبب' }, { id: 'month', label: 'الشهر', fn: r => U.toDayKey(r.Date).slice(0, 7), sortDesc: true }],
                 columns: [
                     { key: 'ref', label: 'الرقم', value: r => r.Doc_No || r.ID, cls: 'fw-semibold' },
                     { key: 'Date', label: 'التاريخ', type: 'datetime' },
@@ -586,10 +591,14 @@ window.RegistryMixin = {
                 records: () => app.data.Suppliers || [],
                 searchFields: ['Name', 'Phone'],
                 defaultSort: { key: 'Balance', dir: 'desc' },
-                filters: [{ id: 'debt', label: 'لهم مستحقات', fn: r => U.num(r.Balance) > 0 }],
+                filters: [{ id: 'debt', label: 'لهم مستحقات', fn: r => U.num(r.Balance) > 0 }, { id: 'clear', label: 'بدون مستحقات', fn: r => U.num(r.Balance) <= 0 }],
+                groupBys: [{ id: 'state', label: 'الحالة', fn: r => U.num(r.Balance) > 0 ? 'لهم مستحقات' : 'بدون مستحقات' }],
                 columns: [
                     { key: 'Name', label: 'المورد', cls: 'fw-semibold' },
                     { key: 'Phone', label: 'الهاتف', cls: 'ltr' },
+                    { key: 'invoices', label: 'الفواتير', type: 'number', value: r => (app.data.Purchases || []).filter(p => p.Supplier_ID === r.ID).length, sum: true, mobile: false },
+                    money('purchases', 'إجمالي المشتريات', { value: r => U.sum((app.data.Purchases || []).filter(p => p.Supplier_ID === r.ID), p => p.Total), mobile: false }),
+                    { key: 'last', label: 'آخر شراء', type: 'date', value: r => ((app.data.Purchases || []).filter(p => p.Supplier_ID === r.ID).map(p => String(p.Date)).sort().pop() || ''), mobile: false },
                     money('Balance', 'الرصيد المستحق', { value: r => U.num(r.Balance) })
                 ],
                 kanban: {
@@ -730,10 +739,11 @@ window.RegistryMixin = {
                     { id: 'cash', label: 'من الدرج', group: 'm', fn: r => app.expMethod(r) !== 'Wallet' },
                     { id: 'wallet', label: 'من محفظة', group: 'm', fn: r => app.expMethod(r) === 'Wallet' }
                 ],
-                groupBys: [{ id: 'day', label: 'اليوم', fn: r => U.toDayKey(r.Date), sortDesc: true }, { id: 'month', label: 'الشهر', fn: r => U.toDayKey(r.Date).slice(0, 7), sortDesc: true }, { id: 'desc', label: 'البيان', fn: r => app.expDesc(r) }],
+                groupBys: [{ id: 'account', label: 'الحساب', fn: r => app.accountName(r.Account || '5100') }, { id: 'day', label: 'اليوم', fn: r => U.toDayKey(r.Date), sortDesc: true }, { id: 'month', label: 'الشهر', fn: r => U.toDayKey(r.Date).slice(0, 7), sortDesc: true }, { id: 'desc', label: 'البيان', fn: r => app.expDesc(r) }, { id: 'user', label: 'المستخدم', fn: r => r.User || '—' }],
                 columns: [
                     { key: 'Date', label: 'التاريخ', type: 'datetime' },
                     { key: 'desc', label: 'البيان', value: r => app.expDesc(r), cls: 'fw-semibold' },
+                    { key: 'Account', label: 'الحساب', value: r => app.accountName(r.Account || '5100'), mobile: false },
                     { key: 'method', label: 'الدفع', type: 'badge', badge: r => app.expMethod(r) === 'Wallet' ? { text: 'محفظة' + (r.Wallet_Name ? ' - ' + r.Wallet_Name : ''), cls: 'badge-info' } : { text: 'الدرج', cls: 'badge-success' } },
                     { key: 'User', label: 'المستخدم', mobile: false },
                     money('Amount', 'المبلغ', { value: r => U.num(r.Amount) })
@@ -770,6 +780,15 @@ window.RegistryMixin = {
             },
 
             // ------------------------------------------------------------- Reports
+            { id: 'reports.center', app: 'reports', title: 'مركز التقارير', template: 'reportCenter' },
+            { id: 'sales.reporting', app: 'sales', title: 'التقارير', template: 'reportCenter', report: 'sales_period', cats: ['المبيعات', 'العملاء'] },
+            { id: 'inventory.reporting', app: 'inventory', title: 'التقارير', template: 'reportCenter', report: 'stock_status', cats: ['المخزون'] },
+            { id: 'shortages.reporting', app: 'shortages', title: 'التقارير', template: 'reportCenter', report: 'demand', cats: ['النواقص'] },
+            { id: 'maintenance.reporting', app: 'maintenance', title: 'التقارير', template: 'reportCenter', report: 'maint_revenue', cats: ['الصيانة'] },
+            { id: 'customers.reporting', app: 'customers', title: 'التقارير', template: 'reportCenter', report: 'cust_top', cats: ['العملاء'] },
+            { id: 'installments.reporting', app: 'installments', title: 'التقارير', template: 'reportCenter', report: 'inst_schedule', cats: ['الأقساط'] },
+            { id: 'purchases.reporting', app: 'purchases', title: 'التقارير', template: 'reportCenter', report: 'pur_supplier', cats: ['المشتريات'] },
+            { id: 'accounting.reporting', app: 'accounting', title: 'التقارير', template: 'reportCenter', report: 'cash_daily', cats: ['الخزينة والمصروفات'] },
             { id: 'reports.profit', app: 'reports', title: 'تقرير الأرباح', template: 'report' },
             { id: 'reports.products', app: 'reports', title: 'تحليل المنتجات', template: 'reportProducts' },
             { id: 'reports.sellers', app: 'reports', title: 'البائعون والعمولات', template: 'sellers' },

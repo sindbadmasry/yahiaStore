@@ -976,3 +976,83 @@ button.o-tag:hover { background: var(--o-action-light); color: var(--o-action); 
 .o-statement .o-pivot td:first-child { padding-inline-start: 24px; }
 .o-trial thead th { text-align: center; }
 .o-aging td.num, .o-trial td.num { min-width: 90px; }
+
+/* ---------- Report center (Odoo Reporting) ---------- */
+.o-rc { display: grid; grid-template-columns: 250px 1fr; min-height: 100%; }
+.o-rc-side { background: var(--o-view-bg); border-inline-end: 1px solid var(--o-border); padding: 10px 0; overflow-y: auto; max-height: calc(100vh - var(--o-navbar-h) - 52px); position: sticky; top: 0; }
+.o-rc-cat { margin-bottom: 6px; }
+.o-rc-cat-title { font-size: 11px; font-weight: 700; color: var(--o-muted); text-transform: uppercase; padding: 8px 16px 4px; letter-spacing: .3px; }
+.o-rc-item { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; text-align: start; padding: 6px 16px; font-size: 13px; color: var(--o-text); cursor: pointer; border-inline-start: 3px solid transparent; }
+.o-rc-item:hover { background: var(--o-hover); }
+.o-rc-item.active { background: var(--o-brand-light); color: var(--o-brand); font-weight: 600; border-inline-start-color: var(--o-brand); }
+.o-rc-item i { color: var(--o-muted); }
+.o-rc-item.active i { color: var(--o-brand); }
+.o-rc-main { padding: 16px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.o-rc-head { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.o-rc-title { flex: 1; min-width: 200px; }
+.o-rc-title h3 { margin: 0 0 2px; font-size: 18px; color: var(--o-heading); }
+.o-rc-title h3 i { color: var(--o-brand); }
+.o-rc-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.o-rc-toggle { display: none; }
+.o-rc-table td.o-rc-link { color: var(--o-action); cursor: pointer; }
+.o-rc-table td.o-rc-link:hover { text-decoration: underline; }
+.o-rc-table tbody tr:hover td { background: var(--o-hover); }
+.o-rc-table th.cursor-pointer:hover { background: var(--o-bg-3); }
+.o-rc-bars { display: flex; flex-direction: column; gap: 6px; }
+.o-rc-bar { display: grid; grid-template-columns: minmax(90px, 200px) 1fr 110px; align-items: center; gap: 10px; font-size: 12.5px; }
+.o-rc-bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.o-rc-bar-track { height: 14px; background: var(--o-bg-2); border-radius: 3px; overflow: hidden; }
+.o-rc-bar-track > span { display: block; height: 100%; background: linear-gradient(90deg, var(--o-brand), #9a6f8f); border-radius: 3px; }
+.o-rc-bar-track > span.neg { background: var(--o-danger); }
+.o-rc-bar-val { text-align: end; font-variant-numeric: tabular-nums; font-weight: 600; }
+.o-rc-cols { display: flex; align-items: flex-end; gap: 4px; height: 200px; overflow-x: auto; padding-bottom: 2px; }
+.o-rc-col { flex: 1 0 22px; max-width: 70px; display: flex; flex-direction: column; align-items: center; height: 100%; }
+.o-rc-col-bars { flex: 1; width: 100%; display: flex; align-items: flex-end; justify-content: center; gap: 2px; }
+.o-rc-col-bars span { width: 45%; max-width: 22px; border-radius: 3px 3px 0 0; background: var(--o-brand); }
+.o-rc-col-bars span.v2 { background: var(--o-action); }
+.o-rc-col-bars span.neg { background: var(--o-danger); }
+.o-rc-col-label { font-size: 10px; color: var(--o-muted); white-space: nowrap; margin-top: 4px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 860px) {
+    .o-rc { grid-template-columns: 1fr; }
+    .o-rc-side { display: none; position: static; max-height: none; border: 0; border-bottom: 1px solid var(--o-border); }
+    .o-rc.menu-open .o-rc-side { display: block; }
+    .o-rc-toggle { display: inline-flex; }
+    .o-rc-bar { grid-template-columns: 90px 1fr 80px; }
+}
+
+/* ---------- Financial reports extras ---------- */
+.o-compare th, .o-compare td { white-space: nowrap; }
+.o-compare td:first-child, .o-compare th:first-child { position: sticky; inset-inline-start: 0; background: var(--o-view-bg); z-index: 1; }
+.o-ratio-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.o-ratio { border: 1px solid var(--o-border); border-radius: var(--o-radius-lg); padding: 12px 14px; border-inline-start: 4px solid var(--o-border); background: var(--o-view-bg); }
+.o-ratio.good { border-inline-start-color: var(--o-success); }
+.o-ratio.bad { border-inline-start-color: var(--o-warning); }
+.o-ratio-label { font-size: 12.5px; color: var(--o-muted); font-weight: 600; }
+.o-ratio-value { font-size: 24px; font-weight: 700; color: var(--o-heading); margin: 2px 0; }
+.o-ratio-value small { font-size: 12px; color: var(--o-muted); font-weight: 500; }
+.o-ratio-hint { font-size: 11.5px; color: var(--o-muted); }
+.o-gl .o-gl-head th, .o-gl .o-gl-head td { background: var(--o-bg-2); }
+.o-print-header { display: none; }
+
+/* ---------- KPI trend & dashboard comparison ---------- */
+.o-trend { font-size: 11.5px; font-weight: 600; margin-inline-start: 6px; }
+.o-trend.up { color: var(--o-success); }
+.o-trend.down { color: var(--o-danger); }
+.o-kpi.hero .o-trend.up, .o-kpi.hero .o-trend.down { color: #fff; opacity: .9; }
+
+@media print {
+    .o-print-header { display: block !important; font-size: 14px; padding: 4px 0 10px; border-bottom: 2px solid #000; margin-bottom: 10px; }
+    .o-no-print, .o-rc-side, .o-rc-tools, .o-rc-toggle, .o-notebook-headers button:not(.active) { display: none !important; }
+    .o-rc { display: block; }
+    .o-rc-table, .o-pivot { font-size: 11px; }
+    .o-card { break-inside: avoid; box-shadow: none; }
+}
+.o-quick-reports { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.o-quick-report { display: flex; align-items: center; gap: 8px; border: 1px solid var(--o-border); background: var(--o-view-bg); border-radius: var(--o-radius); padding: 9px 10px; font-size: 13px; cursor: pointer; text-align: start; color: var(--o-text); }
+.o-quick-report:hover { border-color: var(--o-brand); background: var(--o-brand-light); color: var(--o-brand); }
+.o-quick-report i { color: var(--o-brand); width: 18px; text-align: center; }
+.o-form-sheet .o-ribbon ~ .o-button-box { margin-inline-end: 92px; }
+@media (max-width: 767px) { .o-form-sheet .o-ribbon ~ .o-button-box { margin-inline-end: 0; margin-top: 26px; } }
+.o-fin > .o-card { min-width: 0; max-width: 100%; overflow: hidden; }
+.o-fin .o-notebook-headers { overflow-x: auto; flex-wrap: nowrap; white-space: nowrap; scrollbar-width: none; }
+.o-ratio-grid { grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); }

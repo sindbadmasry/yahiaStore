@@ -390,9 +390,10 @@
         // =================================================================
         // Expenses / cash drawer
         // =================================================================
-        expenseForm: { description: '', amount: '', paymentMethod: 'Cash', walletName: '' },
+        expenseForm: { description: '', amount: '', paymentMethod: 'Cash', walletName: '', account: '5100' },
         cashForm: { value: '' },
-        openAddExpenseModal() { this.expenseForm = { description: '', amount: '', paymentMethod: 'Cash', walletName: '' }; this.openDialog('expense'); },
+        openAddExpenseModal(account) { this.expenseForm = { description: '', amount: '', paymentMethod: 'Cash', walletName: '', account: account || '5100' }; this.openDialog('expense'); },
+        get expenseAccounts() { return this.accounts.filter(a => a.type === 'expense' && !a.control && a.active !== false); },
         async submitExpense() {
             const f = this.expenseForm;
             if (!f.description || !f.amount) return this.showToast('أدخل البيان والمبلغ', 'error');
@@ -666,8 +667,22 @@
             if (p === 'week') this.filterDate = { from: U.weekStart(), to: U.weekEnd() };
             if (p === 'month') this.filterDate = { from: U.monthStart(), to: U.monthEnd() };
         },
-        get dash() {
+        get dash() { return this.dashFor(this.filterDate.from, this.filterDate.to); },
+        /** Same figures for the previous period of the same kind (yesterday, last week, last month). */
+        get dashPrev() {
             const { from, to } = this.filterDate;
+            if (this.dashPeriod === 'month') { const d = new Date(from + 'T00:00:00'); const a = new Date(d.getFullYear(), d.getMonth() - 1, 1), b = new Date(d.getFullYear(), d.getMonth(), 0); return this.dashFor(U.dayKey(a), U.dayKey(b)); }
+            const n = Math.round((new Date(to) - new Date(from)) / 86400000) + 1;
+            return this.dashFor(U.addDays(from, -n), U.addDays(from, -1));
+        },
+        /** Change against the previous period: { pct, up, text } (null when there is nothing to compare). */
+        trend(cur, prev) {
+            cur = U.num(cur); prev = U.num(prev);
+            if (!prev) return cur ? { up: cur > 0, text: 'جديد', title: 'لا توجد قيمة في الفترة السابقة' } : null;
+            const p = (cur - prev) / Math.abs(prev) * 100;
+            return { up: p >= 0, text: (p >= 0 ? '▲ ' : '▼ ') + Math.abs(p).toFixed(0) + '%', title: 'الفترة السابقة: ' + U.money(prev) };
+        },
+        dashFor(from, to) {
             let sales = 0, profit = 0, invoices = 0, walletProfit = 0, expenses = 0, returns = 0;
             this.returnsInRange(from, to).forEach(r => { returns += U.num(r.Total); sales -= U.num(r.Total); profit -= U.num(r.Total) - U.num(r.Cost); });
             (this.data.Sales || []).forEach(s => {

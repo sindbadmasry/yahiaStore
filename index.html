@@ -15,24 +15,25 @@
     <link rel="icon" href="icon-192.png">
     <link rel="apple-touch-icon" href="icon-192.png">
     <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
-    <link rel="stylesheet" href="css/odoo.css?v=8.5.0">
+    <link rel="stylesheet" href="css/odoo.css?v=8.6.0">
     <script src="vendor/html5-qrcode.min.js" defer></script>
     <script src="vendor/firebase/firebase-app-compat.js"></script>
     <script src="vendor/firebase/firebase-auth-compat.js"></script>
     <script src="vendor/firebase/firebase-firestore-compat.js"></script>
-    <script src="js/firebase-config.js?v=8.5.0"></script>
-    <script src="js/util.js?v=8.5.0"></script>
-    <script src="js/wallet-calc.js?v=8.5.0"></script>
-    <script src="js/coa.js?v=8.5.0"></script>
-    <script src="js/server.js?v=8.5.0"></script>
-    <script src="js/core.js?v=8.5.0"></script>
-    <script src="js/engine.js?v=8.5.0"></script>
-    <script src="js/domain.js?v=8.5.0"></script>
-    <script src="js/ext.js?v=8.5.0"></script>
-    <script src="js/wallets.js?v=8.5.0"></script>
-    <script src="js/accounting.js?v=8.5.0"></script>
-    <script src="js/registry.js?v=8.5.0"></script>
-    <script src="js/main.js?v=8.5.0"></script>
+    <script src="js/firebase-config.js?v=8.6.0"></script>
+    <script src="js/util.js?v=8.6.0"></script>
+    <script src="js/wallet-calc.js?v=8.6.0"></script>
+    <script src="js/coa.js?v=8.6.0"></script>
+    <script src="js/server.js?v=8.6.0"></script>
+    <script src="js/core.js?v=8.6.0"></script>
+    <script src="js/engine.js?v=8.6.0"></script>
+    <script src="js/domain.js?v=8.6.0"></script>
+    <script src="js/ext.js?v=8.6.0"></script>
+    <script src="js/wallets.js?v=8.6.0"></script>
+    <script src="js/accounting.js?v=8.6.0"></script>
+    <script src="js/reports.js?v=8.6.0"></script>
+    <script src="js/registry.js?v=8.6.0"></script>
+    <script src="js/main.js?v=8.6.0"></script>
     <script src="vendor/alpine.min.js" defer></script>
 </head>
 
@@ -527,7 +528,7 @@
                                         </div>
                                     </template>
                                     <!-- report period -->
-                                    <template x-if="current.kind === 'action' && (ca.template === 'report' || ca.template === 'reportProducts' || ca.template === 'sellers' || ca.template === 'walletReport')">
+                                    <template x-if="current.kind === 'action' && (ca.template === 'report' || ca.template === 'reportProducts' || ca.template === 'sellers' || ca.template === 'walletReport' || ca.template === 'reportCenter')">
                                         <div class="d-flex align-items-center gap-2 flex-wrap">
                                             <div class="o-switcher">
                                                 <template x-for="p in [['today','اليوم'],['week','الأسبوع'],['month','الشهر'],['year','العام'],['custom','مخصص']]" :key="p[0]">
@@ -587,17 +588,17 @@
                                                 </div>
                                                 <button class="o-kpi" @click="doAction('sales.orders', { filters: [dashPeriod === 'today' ? '_d_today' : dashPeriod === 'week' ? '_d_week' : '_d_month'] })">
                                                     <span class="o-kpi-label"><i class="fa-solid fa-money-bill-trend-up text-success"></i> المبيعات</span>
-                                                    <span class="o-kpi-value" x-text="U.money(dash.sales)"></span>
+                                                    <span class="o-kpi-value"><span x-text="U.money(dash.sales)"></span><template x-if="trend(dash.sales, dashPrev.sales)"><span class="o-trend" :class="trend(dash.sales, dashPrev.sales).up ? 'up' : 'down'" :title="trend(dash.sales, dashPrev.sales).title" x-text="trend(dash.sales, dashPrev.sales).text"></span></template></span>
                                                     <span class="o-kpi-hint" x-text="dash.invoices + ' فاتورة' + (dash.returns ? ' • مرتجعات ' + U.money(dash.returns) : '')"></span>
                                                 </button>
                                                 <div class="o-kpi" x-show="isAdmin">
                                                     <span class="o-kpi-label"><i class="fa-solid fa-coins text-warning"></i> صافي الربح</span>
-                                                    <span class="o-kpi-value" x-text="U.money(dash.profit)"></span>
+                                                    <span class="o-kpi-value"><span x-text="U.money(dash.profit)"></span><template x-if="trend(dash.profit, dashPrev.profit)"><span class="o-trend" :class="trend(dash.profit, dashPrev.profit).up ? 'up' : 'down'" :title="trend(dash.profit, dashPrev.profit).title" x-text="trend(dash.profit, dashPrev.profit).text"></span></template></span>
                                                     <span class="o-kpi-hint" x-text="'منها محافظ ' + U.money(dash.walletProfit) + ' • صيانة ' + U.money(dash.maintProfit)"></span>
                                                 </div>
                                                 <button class="o-kpi" x-show="isAdmin" @click="openApp('maintenance')">
                                                     <span class="o-kpi-label"><i class="fa-solid fa-screwdriver-wrench text-info"></i> إيراد الصيانة</span>
-                                                    <span class="o-kpi-value" x-text="U.money(dash.maint)"></span>
+                                                    <span class="o-kpi-value"><span x-text="U.money(dash.maint)"></span><template x-if="trend(dash.maint, dashPrev.maint)"><span class="o-trend" :class="trend(dash.maint, dashPrev.maint).up ? 'up' : 'down'" :title="trend(dash.maint, dashPrev.maint).title" x-text="trend(dash.maint, dashPrev.maint).text"></span></template></span>
                                                     <span class="o-kpi-hint" x-text="dash.maintCount + ' جهاز مُسلَّم • ربح ' + U.money(dash.maintProfit)"></span>
                                                 </button>
                                                 <button class="o-kpi" x-show="isAdmin" @click="doAction('inventory.products', { filters: ['short'] })">
@@ -621,7 +622,7 @@
                                                 </button>
                                                 <div class="o-kpi" x-show="isAdmin">
                                                     <span class="o-kpi-label"><i class="fa-solid fa-money-bill-transfer text-warning"></i> المصروفات</span>
-                                                    <span class="o-kpi-value" x-text="U.money(dash.expenses)"></span>
+                                                    <span class="o-kpi-value"><span x-text="U.money(dash.expenses)"></span><template x-if="trend(dash.expenses, dashPrev.expenses)"><span class="o-trend" :class="trend(dash.expenses, dashPrev.expenses).up ? 'down' : 'up'" :title="trend(dash.expenses, dashPrev.expenses).title" x-text="trend(dash.expenses, dashPrev.expenses).text"></span></template></span>
                                                 </div>
                                             </div>
 
@@ -651,6 +652,26 @@
                                                         <button class="btn btn-light" x-show="isAdmin" @click="openAddExpenseModal()"><i class="fa-solid fa-money-bill-transfer"></i> تسجيل مصروف</button>
                                                         <button class="btn btn-light" x-show="isAdmin" @click="openApp('inventory'); $nextTick(() => newProduct())"><i class="fa-solid fa-box"></i> إضافة منتج</button>
                                                         <button class="btn btn-light" x-show="isAdmin" @click="openWalletTxModal('وارد')"><i class="fa-solid fa-wallet"></i> حركة محفظة</button>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            <div class="o-grid-2" x-show="isAdmin">
+                                                <div class="o-card">
+                                                    <div class="o-card-header"><span><i class="fa-solid fa-trophy text-warning"></i> الأكثر مبيعاً في الفترة</span><button class="btn btn-link btn-sm ms-auto" @click="report.from = filterDate.from; report.to = filterDate.to; report.period = 'custom'; openReport('sales_product')">التقرير الكامل</button></div>
+                                                    <div class="o-card-body">
+                                                        <div class="o-rc-bars">
+                                                            <template x-for="b in dashTop" :key="b.key"><div class="o-rc-bar cursor-pointer" @click="openProduct(invByCode(b.key))"><span class="o-rc-bar-label" x-text="b.label"></span><span class="o-rc-bar-track"><span :style="'width:' + b.p + '%'"></span></span><span class="o-rc-bar-val" x-text="U.money(b.sales)"></span></div></template>
+                                                        </div>
+                                                        <p class="text-muted text-center py-2 m-0" x-show="!dashTop.length">لا توجد مبيعات في الفترة</p>
+                                                    </div>
+                                                </div>
+                                                <div class="o-card">
+                                                    <div class="o-card-header"><span><i class="fa-solid fa-chart-pie text-action"></i> التقارير السريعة</span><button class="btn btn-link btn-sm ms-auto" @click="openApp('reports', 'reports.center')">كل التقارير</button></div>
+                                                    <div class="o-card-body o-quick-reports">
+                                                        <template x-for="q in [['sales_period','fa-chart-line','المبيعات حسب الفترة'],['sales_customer','fa-user-tag','أفضل العملاء'],['stock_status','fa-warehouse','حالة المخزون'],['stock_slow','fa-hourglass-end','الأصناف الراكدة'],['cash_daily','fa-cash-register','حركة الخزينة'],['expenses','fa-receipt','المصروفات'],['inst_late','fa-triangle-exclamation','الأقساط المتأخرة'],['maint_revenue','fa-screwdriver-wrench','أرباح الصيانة']]" :key="q[0]">
+                                                            <button class="o-quick-report" @click="openReport(q[0])"><i class="fa-solid" :class="q[1]"></i><span x-text="q[2]"></span></button>
+                                                        </template>
                                                     </div>
                                                 </div>
                                             </div>
@@ -776,7 +797,84 @@
                                                 <button :class="acct.tab === 'trial' ? 'active' : ''" @click="acct.tab = 'trial'">ميزان المراجعة</button>
                                                 <button :class="acct.tab === 'income' ? 'active' : ''" @click="acct.tab = 'income'">قائمة الدخل</button>
                                                 <button :class="acct.tab === 'balance' ? 'active' : ''" @click="acct.tab = 'balance'">الميزانية العمومية</button>
+                                                <button :class="acct.tab === 'compare' ? 'active' : ''" @click="acct.tab = 'compare'">الأرباح والخسائر الشهرية</button>
+                                                <button :class="acct.tab === 'cashflow' ? 'active' : ''" @click="acct.tab = 'cashflow'">التدفقات النقدية</button>
+                                                <button :class="acct.tab === 'ratios' ? 'active' : ''" @click="acct.tab = 'ratios'">المؤشرات المالية</button>
+                                                <button :class="acct.tab === 'gl' ? 'active' : ''" @click="acct.tab = 'gl'">دفتر الأستاذ العام</button>
                                                 <button :class="acct.tab === 'vat' ? 'active' : ''" @click="acct.tab = 'vat'">ضريبة القيمة المضافة</button>
+                                                <span class="ms-auto d-flex align-items-center gap-1 o-no-print">
+                                                    <button class="btn btn-link btn-sm" @click="printPage()" title="طباعة"><i class="fa-solid fa-print"></i> طباعة</button>
+                                                </span>
+                                            </div>
+                                            <div class="o-print-header"><b x-text="shopName"></b> — <span x-text="{trial:'ميزان المراجعة',income:'قائمة الدخل',balance:'الميزانية العمومية',vat:'إقرار ضريبة القيمة المضافة',compare:'الأرباح والخسائر الشهرية',cashflow:'قائمة التدفقات النقدية',ratios:'المؤشرات المالية',gl:'دفتر الأستاذ العام'}[acct.tab]"></span> — <span x-text="acct.tab === 'balance' ? 'في ' + U.date(acct.to) : 'من ' + U.date(acct.from) + ' إلى ' + U.date(acct.to)"></span></div>
+                                            <!-- comparative P&L -->
+                                            <div class="o-table-wrap" x-show="acct.tab === 'compare'">
+                                                <table class="o-pivot o-compare" x-data="{ get ic() { return incomeCompare; } }">
+                                                    <thead><tr><th>البند</th><template x-for="(c, i) in ic.cols" :key="c"><th class="num" x-text="ic.labels[i]"></th></template><th class="num">الإجمالي</th></tr></thead>
+                                                    <tbody>
+                                                        <tr class="o-st-head"><th :colspan="ic.cols.length + 2">الإيرادات</th></tr>
+                                                        <template x-for="r in ic.inc" :key="r.code"><tr class="cursor-pointer" @click="openAccountLedger(r.code)"><td x-text="r.name"></td><template x-for="c in ic.cols" :key="c"><td class="num" x-text="r.v[c] ? U.money(r.v[c]) : '—'"></td></template><td class="num fw-semibold" x-text="U.money(r.total)"></td></tr></template>
+                                                        <tr class="o-st-total"><th>صافي الإيرادات</th><template x-for="c in ic.cols" :key="c"><td class="num" x-text="U.money(ic.rev.v[c])"></td></template><td class="num" x-text="U.money(ic.rev.total)"></td></tr>
+                                                        <template x-for="r in ic.cogs" :key="r.code"><tr class="cursor-pointer" @click="openAccountLedger(r.code)"><td x-text="r.name"></td><template x-for="c in ic.cols" :key="c"><td class="num" x-text="r.v[c] ? '(' + U.money(r.v[c]) + ')' : '—'"></td></template><td class="num fw-semibold" x-text="'(' + U.money(r.total) + ')'"></td></tr></template>
+                                                        <tr class="o-st-total"><th>مجمل الربح</th><template x-for="c in ic.cols" :key="c"><td class="num" x-text="U.money(ic.gross.v[c])"></td></template><td class="num" x-text="U.money(ic.gross.total)"></td></tr>
+                                                        <tr class="o-st-head"><th :colspan="ic.cols.length + 2">المصروفات</th></tr>
+                                                        <template x-for="r in ic.opex" :key="r.code"><tr class="cursor-pointer" @click="openAccountLedger(r.code)"><td x-text="r.name"></td><template x-for="c in ic.cols" :key="c"><td class="num" x-text="r.v[c] ? '(' + U.money(r.v[c]) + ')' : '—'"></td></template><td class="num fw-semibold" x-text="'(' + U.money(r.total) + ')'"></td></tr></template>
+                                                        <tr class="o-st-grand"><th>صافي الربح</th><template x-for="c in ic.cols" :key="c"><td class="num" :class="ic.net.v[c] < 0 ? 'text-danger' : 'text-success'" x-text="U.money(ic.net.v[c])"></td></template><td class="num" :class="ic.net.total < 0 ? 'text-danger' : 'text-success'" x-text="U.money(ic.net.total)" data-compare-net></td></tr>
+                                                        <tr><td class="text-muted">هامش صافي الربح</td><template x-for="c in ic.cols" :key="c"><td class="num text-muted" x-text="ic.rev.v[c] ? (ic.net.v[c] / ic.rev.v[c] * 100).toFixed(1) + '%' : '—'"></td></template><td class="num text-muted" x-text="ic.rev.total ? (ic.net.total / ic.rev.total * 100).toFixed(1) + '%' : '—'"></td></tr>
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                            <!-- cash flow -->
+                                            <div class="o-card-body o-statement" x-show="acct.tab === 'cashflow'">
+                                                <table class="o-pivot" x-data="{ get cf() { return cashFlow; } }">
+                                                    <thead><tr><th>البند</th><th class="num">داخل</th><th class="num">خارج</th><th class="num">الصافي</th></tr></thead>
+                                                    <tbody>
+                                                        <tr class="o-st-total"><th>رصيد النقدية والمحافظ أول المدة</th><td></td><td></td><td class="num" x-text="U.money(cf.opening)"></td></tr>
+                                                        <template x-for="(r, i) in cf.flat" :key="i">
+                                                            <tr :class="r.kind === 'head' ? 'o-st-head' : r.kind === 'total' ? 'o-st-total' : ''">
+                                                                <td :colspan="r.kind === 'head' ? 4 : 1" :class="r.kind !== 'row' ? 'fw-bold' : ''" x-text="r.label"></td>
+                                                                <td class="num text-success" x-show="r.kind !== 'head'" x-text="r.in ? U.money(r.in) : ''"></td>
+                                                                <td class="num text-danger" x-show="r.kind !== 'head'" x-text="r.out ? U.money(r.out) : ''"></td>
+                                                                <td class="num" x-show="r.kind !== 'head'" :class="r.net < 0 ? 'text-danger' : ''" x-text="U.money(r.net)"></td>
+                                                            </tr>
+                                                        </template>
+                                                        <tr class="o-st-total"><th>صافي التغير في النقدية</th><td></td><td></td><td class="num" x-text="U.money(cf.change)"></td></tr>
+                                                        <tr class="o-st-grand"><th>رصيد النقدية والمحافظ آخر المدة</th><td></td><td></td><td class="num" x-text="U.money(cf.closing)" data-cf-closing></td></tr>
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                            <!-- ratios -->
+                                            <div class="o-card-body" x-show="acct.tab === 'ratios'">
+                                                <div class="o-ratio-grid">
+                                                    <template x-for="r in finRatios" :key="r.label">
+                                                        <div class="o-ratio" :class="r.ok === null ? '' : (r.ok ? 'good' : 'bad')">
+                                                            <div class="o-ratio-label" x-text="r.label"></div>
+                                                            <div class="o-ratio-value"><span x-text="r.value === null ? '—' : U.int(r.value)"></span> <small x-text="r.value === null ? '' : r.unit"></small></div>
+                                                            <div class="o-ratio-hint" x-text="r.hint"></div>
+                                                        </div>
+                                                    </template>
+                                                </div>
+                                            </div>
+                                            <!-- general ledger -->
+                                            <div class="o-table-wrap" x-show="acct.tab === 'gl'">
+                                                <table class="o-pivot o-gl">
+                                                    <thead><tr><th>التاريخ</th><th>المرجع</th><th>البيان</th><th class="num">مدين</th><th class="num">دائن</th><th class="num">الرصيد</th></tr></thead>
+                                                    <template x-for="g in (acct.tab === 'gl' ? generalLedger : [])" :key="g.code">
+                                                        <tbody>
+                                                            <tr class="o-gl-head cursor-pointer" @click="glOpen[g.code] = !glOpen[g.code]">
+                                                                <th colspan="3"><i class="fa-solid me-1" :class="glOpen[g.code] ? 'fa-caret-down' : 'fa-caret-left'"></i><span class="ltr text-muted me-1" x-text="g.code"></span> <span x-text="g.name"></span> <span class="small text-muted" x-text="'(' + g.rows.length + ')'"></span></th>
+                                                                <td class="num" x-text="U.money(g.debit)"></td><td class="num" x-text="U.money(g.credit)"></td><td class="num fw-bold" x-text="U.money(g.close)"></td>
+                                                            </tr>
+                                                            <template x-if="glOpen[g.code]">
+                                                                <tr class="text-muted"><td colspan="5">رصيد أول المدة</td><td class="num" x-text="U.money(g.open)"></td></tr>
+                                                            </template>
+                                                            <template x-for="(r, i) in (glOpen[g.code] ? g.rows : [])" :key="i">
+                                                                <tr class="cursor-pointer" @click="openMove(r.m)"><td x-text="U.datetime(r.date)"></td><td class="ltr" x-text="r.ref"></td><td x-text="r.label"></td><td class="num" x-text="r.d ? U.money(r.d) : ''"></td><td class="num" x-text="r.c ? U.money(r.c) : ''"></td><td class="num" x-text="U.money(r.balance)"></td></tr>
+                                                            </template>
+                                                        </tbody>
+                                                    </template>
+                                                </table>
+                                                <div class="text-center p-2 small text-muted" x-show="acct.tab === 'gl'"><button class="btn btn-link btn-sm" @click="generalLedger.forEach(g => glOpen[g.code] = true)">فتح الكل</button> · <button class="btn btn-link btn-sm" @click="glOpen = {}">طي الكل</button></div>
                                             </div>
                                             <!-- trial balance -->
                                             <div class="o-table-wrap" x-show="acct.tab === 'trial'">
@@ -898,6 +996,99 @@
                                 </template>
 
                                 <!-- ======================= PROFIT REPORT ======================= -->
+                                <!-- ======================= REPORT CENTER ======================= -->
+                                <template x-if="current.kind === 'action' && ca.template === 'reportCenter'">
+                                    <div class="o-rc" :class="rc.menu ? 'menu-open' : ''" x-effect="ca.cats && !ca.cats.includes(rcDef.cat) && openReport(ca.report)">
+                                        <aside class="o-rc-side">
+                                            <template x-for="c in reportCats" :key="c.name">
+                                                <div class="o-rc-cat">
+                                                    <div class="o-rc-cat-title" x-text="c.name"></div>
+                                                    <template x-for="r in c.items" :key="r.id">
+                                                        <button class="o-rc-item" :class="rc.id === r.id ? 'active' : ''" @click="openReport(r.id)" :data-report="r.id"><i class="fa-solid fa-fw" :class="r.icon"></i><span x-text="r.title"></span></button>
+                                                    </template>
+                                                </div>
+                                            </template>
+                                        </aside>
+                                        <section class="o-rc-main" x-data="{ get R() { return rcResult; }, get C() { return rcChart; } }">
+                                            <div class="o-rc-head">
+                                                <button class="btn btn-secondary btn-sm o-rc-toggle" @click="rc.menu = !rc.menu"><i class="fa-solid fa-list"></i> التقارير</button>
+                                                <div class="o-rc-title">
+                                                    <h3><i class="fa-solid me-1" :class="rcDef.icon"></i><span x-text="rcDef.title" data-rc-title></span></h3>
+                                                    <div class="text-muted small" x-text="rcDef.desc"></div>
+                                                </div>
+                                                <div class="o-rc-tools o-no-print">
+                                                    <template x-for="o in (rcDef.opts || [])" :key="o.key">
+                                                        <div class="o-switcher">
+                                                            <template x-for="ch in o.choices" :key="ch[0]">
+                                                                <button style="width:auto;padding:0 10px" :class="String(rc.opt[o.key]) === String(ch[0]) ? 'active' : ''" @click="rc.opt[o.key] = ch[0]" x-text="ch[1]"></button>
+                                                            </template>
+                                                        </div>
+                                                    </template>
+                                                    <div class="o-searchview" style="max-width:200px"><i class="fa-solid fa-magnifying-glass o-searchview-icon"></i><input class="o-searchview-input" x-model="rc.q" placeholder="بحث في التقرير..."></div>
+                                                    <button class="btn btn-secondary btn-sm" @click="rcExport()" title="تصدير CSV"><i class="fa-solid fa-file-csv"></i></button>
+                                                    <button class="btn btn-secondary btn-sm" @click="printPage()" title="طباعة"><i class="fa-solid fa-print"></i></button>
+                                                </div>
+                                            </div>
+                                            <div class="o-print-header"><b x-text="shopName"></b> — <span x-text="rcDef.title"></span> — <span x-text="'من ' + U.date(report.from) + ' إلى ' + U.date(report.to)"></span></div>
+                                            <div class="o-alert danger" x-show="R.error" x-text="'تعذر إنشاء التقرير: ' + R.error"></div>
+                                            <div class="o-kpi-grid" x-show="R.kpis.length">
+                                                <template x-for="(k, i) in R.kpis" :key="i">
+                                                    <div class="o-kpi" :class="i === 0 ? 'hero' : ''"><span class="o-kpi-label" x-text="k.label"></span><span class="o-kpi-value" x-text="rcKpi(k)" :data-rc-kpi="i"></span><span class="o-kpi-hint" x-show="k.hint" x-text="k.hint"></span></div>
+                                                </template>
+                                            </div>
+                                            <div class="o-card" x-show="C && C.bars.length > 1">
+                                                <div class="o-card-header"><span x-text="C && C.series ? 'على مدار الفترة' : 'الأعلى'"></span>
+                                                    <span class="ms-auto small d-flex gap-2" x-show="C && C.label2"><span><i class="fa-solid fa-square" style="color:var(--o-brand)"></i> <span x-text="C && C.label1"></span></span><span><i class="fa-solid fa-square" style="color:var(--o-teal, #1F9C8F)"></i> <span x-text="C && C.label2"></span></span></span>
+                                                </div>
+                                                <div class="o-card-body">
+                                                    <template x-if="C && C.series">
+                                                        <div class="o-rc-cols">
+                                                            <template x-for="(b, i) in C.bars" :key="i">
+                                                                <div class="o-rc-col" :title="b.label + ': ' + b.fmt">
+                                                                    <div class="o-rc-col-bars"><span class="v1" :class="b.neg ? 'neg' : ''" :style="'height:' + Math.max(1, b.p) + '%'"></span><span class="v2" x-show="b.v2 !== null" :style="'height:' + Math.max(b.v2 ? 1 : 0, b.p2) + '%'"></span></div>
+                                                                    <div class="o-rc-col-label" x-text="b.label"></div>
+                                                                </div>
+                                                            </template>
+                                                        </div>
+                                                    </template>
+                                                    <template x-if="C && !C.series">
+                                                        <div class="o-rc-bars">
+                                                            <template x-for="(b, i) in C.bars" :key="i">
+                                                                <div class="o-rc-bar"><span class="o-rc-bar-label" x-text="b.label"></span><span class="o-rc-bar-track"><span :class="b.neg ? 'neg' : ''" :style="'width:' + Math.max(1, b.p) + '%'"></span></span><span class="o-rc-bar-val" x-text="b.fmt"></span></div>
+                                                            </template>
+                                                        </div>
+                                                    </template>
+                                                </div>
+                                            </div>
+                                            <div class="o-card o-table-wrap">
+                                                <table class="o-pivot o-rc-table">
+                                                    <thead><tr>
+                                                        <template x-for="c in R.columns" :key="c.key">
+                                                            <th class="cursor-pointer" :class="['money','int','pct'].includes(c.type) ? 'num' : ''" @click="rcSort(c)"><span x-text="c.label"></span> <i class="fa-solid small" x-show="rc.sort && rc.sort.key === c.key" :class="rc.sort && rc.sort.dir === 'asc' ? 'fa-caret-up' : 'fa-caret-down'"></i></th>
+                                                        </template>
+                                                    </tr></thead>
+                                                    <tbody>
+                                                        <template x-for="(r, ri) in R.rows" :key="ri">
+                                                            <tr>
+                                                                <template x-for="c in R.columns" :key="c.key">
+                                                                    <td :class="(['money','int','pct'].includes(c.type) ? 'num ' : '') + (c.cls || '') + (c.open ? ' o-rc-link' : '') + (c.type === 'money' && r[c.key] < 0 ? ' text-danger' : '')" @click="c.open && c.open(r)">
+                                                                        <template x-if="c.type === 'badge'"><span class="badge" :class="c.badge(r).cls" x-text="c.badge(r).text" x-show="c.badge(r).text"></span></template>
+                                                                        <template x-if="c.type !== 'badge'"><span x-text="rcCell(c, r)"></span></template>
+                                                                    </td>
+                                                                </template>
+                                                            </tr>
+                                                        </template>
+                                                        <tr x-show="!R.rows.length"><td :colspan="R.columns.length || 1" class="text-center text-muted p-4"><i class="fa-regular fa-folder-open fa-2x d-block mb-2"></i>لا توجد بيانات في هذه الفترة</td></tr>
+                                                    </tbody>
+                                                    <tfoot x-show="R.rows.length"><tr>
+                                                        <template x-for="(c, ci) in R.columns" :key="c.key"><th :class="['money','int','pct'].includes(c.type) ? 'num' : ''" x-text="ci === 0 ? 'الإجمالي (' + R.rows.length + ')' : rcFoot(c, R.rows)"></th></template>
+                                                    </tr></tfoot>
+                                                </table>
+                                            </div>
+                                        </section>
+                                    </div>
+                                </template>
+
                                 <template x-if="current.kind === 'action' && ca.template === 'report'">
                                     <div style="padding:16px" class="o-dashboard">
                                         <div class="o-kpi-grid">
@@ -1446,6 +1637,12 @@
                                                 <span class="o-ribbon" x-show="!cr.Voided && saleDue(cr) <= 0">مدفوعة</span>
                                                 <span class="o-ribbon danger" x-show="!cr.Voided && saleDue(cr) > 0">آجل</span>
                                                 <span class="o-ribbon warning" x-show="saleReturnTotal(cr) > 0" style="top:44px">مرتجع</span>
+                                                <div class="o-button-box">
+                                                    <div class="o-stat-button"><i class="fa-solid fa-boxes-stacked"></i><div><div class="o-stat-value" x-text="U.int(U.sum(saleItems(cr), it => it.qty))"></div><div class="o-stat-text">قطعة</div></div></div>
+                                                    <div class="o-stat-button" x-show="isAdmin"><i class="fa-solid fa-coins"></i><div><div class="o-stat-value" :class="U.num(cr.Total) - U.num(cr.VAT) - saleCost(cr) < 0 ? 'text-danger' : 'text-success'" x-text="U.money(U.num(cr.Total) - U.num(cr.VAT) - saleCost(cr))"></div><div class="o-stat-text">الربح</div></div></div>
+                                                    <button class="o-stat-button" x-show="returnsFor(cr).length" @click="doAction('sales.returns', { query: cr.Invoice_ID || saleRef(cr), filters: [] })"><i class="fa-solid fa-rotate-left"></i><div><div class="o-stat-value" x-text="returnsFor(cr).length"></div><div class="o-stat-text">مرتجعات</div></div></button>
+                                                    <button class="o-stat-button" x-show="isAdmin && docMove('S' + saleKey(cr))" @click="showDocMove('S' + saleKey(cr))" data-sb-move><i class="fa-solid fa-book"></i><div><div class="o-stat-value">1</div><div class="o-stat-text">قيد محاسبي</div></div></button>
+                                                </div>
                                                 <div class="o-form-title"><label>فاتورة مبيعات</label><h1 x-text="saleRef(cr)"></h1></div>
                                                 <div class="o-alert danger mb-3" x-show="cr.Voided"><i class="fa-solid fa-ban"></i> ألغاها <b x-text="cr.Voided_By"></b> في <span x-text="U.datetime(cr.Voided_At)"></span><span x-show="cr.Void_Reason" x-text="' — ' + cr.Void_Reason"></span></div>
                                                 <div class="o-inner-group cols-2">
@@ -1556,6 +1753,13 @@
                                                     <div>
                                                         <span class="o-ribbon" x-show="maintStageIndex(r) === 4">تم التسليم</span>
                                                         <span class="o-ribbon info" x-show="maintStageIndex(r) === 3">جاهز</span>
+                                                        <div class="o-button-box">
+                                                            <div class="o-stat-button"><i class="fa-solid fa-calendar-day"></i><div><div class="o-stat-value" x-text="Math.max(0, Math.round((new Date(U.toDayKey(r.Collected ? r.Collected_Date : new Date())) - new Date(U.toDayKey(r.Date))) / 86400000))"></div><div class="o-stat-text">يوم بالمحل</div></div></div>
+                                                            <div class="o-stat-button"><i class="fa-solid fa-microchip"></i><div><div class="o-stat-value" x-text="U.money(r.Parts_Cost || 0)"></div><div class="o-stat-text" x-text="maintParts(r).length + ' قطعة غيار'"></div></div></div>
+                                                            <div class="o-stat-button" x-show="isAdmin && r.Collected"><i class="fa-solid fa-coins"></i><div><div class="o-stat-value text-success" x-text="U.money(U.num(r.Paid_Amount) - U.num(r.VAT) - U.num(r.Parts_Cost))"></div><div class="o-stat-text">ربح الإصلاح</div></div></div>
+                                                            <button class="o-stat-button" x-show="r.Client_Name" @click="doAction('maintenance.requests', { query: r.Client_Name, filters: [] })"><i class="fa-solid fa-mobile-screen"></i><div><div class="o-stat-value" x-text="(data.Maintenance || []).filter(x => x.Client_Name === r.Client_Name).length"></div><div class="o-stat-text">أجهزة العميل</div></div></button>
+                                                            <button class="o-stat-button" x-show="isAdmin && docMove('M' + r.ID)" @click="showDocMove('M' + r.ID)"><i class="fa-solid fa-book"></i><div><div class="o-stat-value">1</div><div class="o-stat-text">قيد محاسبي</div></div></button>
+                                                        </div>
                                                         <div class="o-form-title"><label x-text="'طلب صيانة ' + (r.ID || '')"></label><h1 x-text="r.Phone_Type || 'جهاز'"></h1></div>
                                                         <div class="o-inner-group cols-2">
                                                             <div>
@@ -1802,7 +2006,9 @@
                                         <div class="o-form-sheet-bg">
                                             <div class="o-form-sheet">
                                                 <div class="o-button-box">
-                                                    <div class="o-stat-button"><i class="fa-solid fa-file-invoice"></i><div><div class="o-stat-value" x-text="supplierPurchases(cr).length"></div><div class="o-stat-text">فواتير</div></div></div>
+                                                    <button class="o-stat-button" @click="doAction('purchases.invoices', { query: cr.Name, filters: [] })"><i class="fa-solid fa-file-invoice"></i><div><div class="o-stat-value" x-text="supplierPurchases(cr).length"></div><div class="o-stat-text">فواتير</div></div></button>
+                                                    <div class="o-stat-button"><i class="fa-solid fa-cart-flatbed"></i><div><div class="o-stat-value" x-text="U.money(U.sum(supplierPurchases(cr), p => p.Total))"></div><div class="o-stat-text">إجمالي المشتريات</div></div></div>
+                                                    <button class="o-stat-button" x-show="(data.PurchaseReturns || []).some(x => x.Supplier_ID === cr.ID)" @click="doAction('purchases.returns', { query: cr.Name, filters: [] })"><i class="fa-solid fa-truck-arrow-right"></i><div><div class="o-stat-value" x-text="U.money(U.sum((data.PurchaseReturns || []).filter(x => x.Supplier_ID === cr.ID), x => x.Total))"></div><div class="o-stat-text">مرتجعات</div></div></button>
                                                     <div class="o-stat-button"><i class="fa-solid fa-scale-unbalanced"></i><div><div class="o-stat-value text-danger" x-text="U.money(cr.Balance)"></div><div class="o-stat-text">مستحق له</div></div></div>
                                                 </div>
                                                 <div class="d-flex align-items-center gap-3 mb-3">
@@ -1853,6 +2059,12 @@
                                             <div class="o-form-sheet-bg">
                                                 <div class="o-form-sheet">
                                                     <span class="o-ribbon" :class="cr.Payment_Type === 'Credit' ? 'danger' : ''" x-text="cr.Payment_Type === 'Credit' ? 'آجل' : 'مدفوعة'"></span>
+                                                    <div class="o-button-box" x-data="{ get prs() { return (data.PurchaseReturns || []).filter(x => x.Purchase_ID === cr.ID); }, get sup() { return (data.Suppliers || []).find(x => x.ID === cr.Supplier_ID); } }">
+                                                        <div class="o-stat-button"><i class="fa-solid fa-boxes-stacked"></i><div><div class="o-stat-value" x-text="U.int(U.sum(U.parseJSON(cr.Items || cr.Items_JSON, []) || [], it => it.qty))"></div><div class="o-stat-text">قطعة</div></div></div>
+                                                        <button class="o-stat-button" x-show="prs.length" @click="doAction('purchases.returns', { query: cr.Supplier_Name || '', filters: [] })"><i class="fa-solid fa-truck-arrow-right"></i><div><div class="o-stat-value" x-text="U.money(U.sum(prs, x => x.Total))"></div><div class="o-stat-text">مرتجع</div></div></button>
+                                                        <button class="o-stat-button" x-show="sup" @click="openSupplier(sup)"><i class="fa-solid fa-scale-unbalanced"></i><div><div class="o-stat-value" :class="sup && U.num(sup.Balance) > 0 ? 'text-danger' : ''" x-text="U.money(sup ? sup.Balance : 0)"></div><div class="o-stat-text">رصيد المورد</div></div></button>
+                                                        <button class="o-stat-button" x-show="isAdmin && docMove('P' + cr.ID)" @click="showDocMove('P' + cr.ID)"><i class="fa-solid fa-book"></i><div><div class="o-stat-value">1</div><div class="o-stat-text">قيد محاسبي</div></div></button>
+                                                    </div>
                                                     <div class="o-form-title"><label>فاتورة مشتريات</label><h1 x-text="cr.Doc_No || cr.Invoice_ID || cr.ID || current.key"></h1></div>
                                                     <div class="o-inner-group cols-2">
                                                         <div><div class="o-field-row"><span class="o-field-label">المورد</span><div class="o-field-value readonly" x-text="supplierName(cr)"></div></div></div>
@@ -2510,6 +2722,7 @@
                 <div class="o-dialog-header"><h4>تسجيل مصروف</h4><button type="button" class="btn btn-link btn-icon" @click="closeDialog()"><i class="fa-solid fa-xmark"></i></button></div>
                 <div class="o-dialog-body">
                     <div class="o-field-row"><label class="o-field-label">البيان</label><div class="o-field-value"><input class="o-input" :class="!expenseForm.description ? 'o-required' : ''" x-model="expenseForm.description" placeholder="مثال: إيجار، كهرباء..."></div></div>
+                    <div class="o-field-row"><label class="o-field-label">الحساب</label><div class="o-field-value"><select class="o-select" x-model="expenseForm.account"><template x-for="a in expenseAccounts" :key="a.code"><option :value="a.code" :selected="a.code === expenseForm.account" x-text="a.code + ' — ' + a.name"></option></template></select></div></div>
                     <div class="o-field-row"><label class="o-field-label">المبلغ</label><div class="o-field-value"><input type="number" min="0" class="o-input" :class="!expenseForm.amount ? 'o-required' : ''" x-model.number="expenseForm.amount"></div></div>
                     <div class="o-field-row"><label class="o-field-label">الدفع من</label><div class="o-field-value"><select class="o-select" x-model="expenseForm.paymentMethod"><option value="Cash">نقدية الدرج</option><option value="Wallet">محفظة</option></select></div></div>
                     <div class="o-field-row" x-show="expenseForm.paymentMethod === 'Wallet'"><label class="o-field-label">المحفظة</label><div class="o-field-value"><select class="o-select" x-model="expenseForm.walletName"><option value="">-- اختر المحفظة --</option><template x-for="w in dynamicWallets" :key="w.name"><option :value="w.name" x-text="w.name"></option></template></select></div></div>

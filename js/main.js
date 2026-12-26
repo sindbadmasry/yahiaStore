@@ -3,7 +3,7 @@
    Load order (index.html): util → core → engine → domain → ext → registry → main → alpine
    ===================================================================== */
 function erpApp() {
-    const app = U.compose(window.CoreMixin, window.EngineMixin, window.DomainMixin, window.ExtMixin, window.WalletMixin, window.AccountingMixin, window.RegistryMixin, {
+    const app = U.compose(window.CoreMixin, window.EngineMixin, window.DomainMixin, window.ExtMixin, window.WalletMixin, window.AccountingMixin, window.ReportsMixin, window.RegistryMixin, {
         U,
         init() {
             this.actions = this.buildActions();

@@ -238,7 +238,7 @@
             const blob = new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
             const link = document.createElement('a');
             link.href = URL.createObjectURL(blob);
-            link.download = a.title + ' ' + U.today() + '.csv';
+            link.download = a.id.replace(/\./g, '-') + '-' + U.today() + '.csv';
             link.click();
             setTimeout(() => URL.revokeObjectURL(link.href), 2000);
             this.showToast('تم تصدير ' + rows.length + ' سجل');
@@ -342,7 +342,7 @@
             const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
             const link = document.createElement('a');
             link.href = URL.createObjectURL(blob);
-            link.download = a.title + ' - محوري ' + U.today() + '.csv';
+            link.download = a.id.replace(/\./g, '-') + '-pivot-' + U.today() + '.csv';
             link.click();
             setTimeout(() => URL.revokeObjectURL(link.href), 2000);
         },
