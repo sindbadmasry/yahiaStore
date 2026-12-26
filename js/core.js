@@ -2,7 +2,8 @@
    Core: state, embedded server bridge (Firebase), auth, live sync,
    navigation (with browser/Android back support), dialogs, notifications.
    ===================================================================== */
-const APP_VERSION = '8.6.0';
+const APP_VERSION = '9.0.0';
+let fitRuns = 0;
 const EMPTY_DATA = () => { const d = { VoidedSales: [] }; Server.TABLES.forEach(t => { d[t] = []; }); return d; };
 
 window.CoreMixin = {
@@ -31,6 +32,30 @@ window.CoreMixin = {
     dialog: null,          // name of the open dialog (single slot)
     confirmState: { message: '', onConfirm: null, danger: true },
     userMenuOpen: false,
+    navMoreFrom: 999,
+    navMoreOpen: false,
+    /** Odoo-style overflow: top-bar sections that do not fit go to a "+" dropdown. */
+    async fitMenus() {
+        const run = ++fitRuns, before = this.navMoreFrom;
+        this.navMoreFrom = 999;
+        await this.$nextTick();
+        // x-show reveals elements on the next animation frame: measure after it.
+        await new Promise(r => document.visibilityState === 'visible' ? requestAnimationFrame(() => r()) : setTimeout(r, 0));
+        if (run !== fitRuns) return;
+        const box = document.querySelector('.o-navbar .o-menu-sections');
+        if (!box || getComputedStyle(box).display === 'none') { this.navMoreOpen = false; return; }
+        const nav = box.closest('.o-navbar'), tray = nav && nav.querySelector('.o-systray');
+        if (!tray) return;
+        const rtl = getComputedStyle(nav).direction === 'rtl';
+        const b = box.getBoundingClientRect(), t = tray.getBoundingClientRect();
+        const avail = (rtl ? b.right - t.right : t.left - b.left) - 8;
+        const widths = Array.from(box.children).filter(el => el.tagName === 'BUTTON').map(el => el.getBoundingClientRect().width);
+        if (widths.reduce((a, w) => a + w, 0) <= avail) { this.navMoreOpen = false; return; }
+        let k = 0, acc = 0;
+        while (k < widths.length && acc + widths[k] + 48 <= avail) { acc += widths[k]; k++; }
+        this.navMoreFrom = Math.max(1, k);
+        if (this.navMoreFrom !== before) this.navMoreOpen = false;
+    },
     homeSearch: '',
 
     get isAdmin() { return this.user.role === 'admin'; },
@@ -73,16 +98,29 @@ window.CoreMixin = {
     // ---------- Server bridge ----------
     get apiCtx() { return { user: this.user.username, store: this.currentStore, uid: this.user.uid, isAdmin: this.isAdmin }; },
     async callApi(action, dataObj = {}) {
-        this.loadingCount++; this.loading = true;
+        const busy = on => { this.loadingCount = Math.max(0, this.loadingCount + (on ? 1 : -1)); this.loading = this.loadingCount > 0; };
+        busy(true);
         try {
-            const res = await Server.call(action, U.clean(dataObj), this.apiCtx);
-            if (res && res.success && res.queued) this.showToast('تم الحفظ على هذا الجهاز وسيُرفع تلقائياً عند عودة الاتصال', 'warning');
+            let payload = U.clean(dataObj);
+            let res = await Server.call(action, payload, this.apiCtx);
+            // the manager approves on this device: ask for the PIN, then run the same operation again
+            for (let tries = 0; res && !res.success && res.approval && tries < 5; tries++) {
+                busy(false);
+                const pin = await this.requestPin(res.reasons || [], res.badPin ? res.error : '');
+                busy(true);
+                if (!pin) return { success: false, error: 'أُلغيت العملية: لم تتم موافقة المدير', cancelled: true };
+                payload = Object.assign({}, payload, { approvalPin: pin });
+                res = await Server.call(action, payload, this.apiCtx);
+            }
+            if (res && res.success && res.queued) {
+                this.showToast('تم الحفظ على هذا الجهاز وسيُرفع تلقائياً عند عودة الاتصال', 'warning');
+                this.logOffline(action, res);
+            }
             return res;
         } catch (e) {
             return { success: false, error: Server.errMsg(e) };
         } finally {
-            this.loadingCount = Math.max(0, this.loadingCount - 1);
-            this.loading = this.loadingCount > 0;
+            busy(false);
         }
     },
     /** Run a write, toast. Returns true on success. */
@@ -103,6 +141,8 @@ window.CoreMixin = {
         this.data = t;
         this.shopCash = this.cashOf(this.currentStore);
         this.pendingSync = ev.pending;
+        const denied = ev.denied || [];
+        if (denied.join() !== (this.deniedTables || []).join()) this.deniedTables = denied;
         this.dataVersion++;
         if (ev.loaded && !ev.offline) this.lastSync = new Date();
         if (this.loadingData && ev.loaded) { this.loadingData = false; this.loadingCount = Math.max(0, this.loadingCount - 1); this.loading = this.loadingCount > 0; }
@@ -238,9 +278,12 @@ window.CoreMixin = {
     openApp(appId, actionId, replace = false) {
         const app = this.appById(appId);
         if (!app) return;
-        if (app.admin && !this.isAdmin) return this.showToast('هذا التطبيق مخصص للمديرين فقط', 'error');
+        if (!this.appAllowed(app)) return this.showToast(app.feature && !this.feat(app.feature) ? 'هذا التطبيق موقوف من الإعدادات › الخصائص' : 'هذا التطبيق غير متاح لصلاحيتك', 'error');
         if (app.id === 'pos') return this.openPos(replace);
-        const act = (actionId && this.actions[actionId]) ? actionId : app.menus[0].action;
+        const menus = this.appMenus(app);
+        const menu = app.menus.find(m => m.action === actionId);
+        if (menu && !menus.includes(menu)) actionId = null;
+        const act = (actionId && this.actions[actionId]) ? actionId : (menus[0] || app.menus[0]).action;
         this._pushNav({ screen: 'app', app: appId, stack: [this._actionEntry(act)] }, replace);
     },
     _actionEntry(actionId, extra = {}) {

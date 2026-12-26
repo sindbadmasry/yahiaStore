@@ -1,5 +1,7 @@
-# Deploys the app to Firebase Hosting (https://step-ecbb5.web.app) on every push to main.
+# Deploys the app to Firebase Hosting (https://step-ecbb5.web.app) and publishes
+# firestore.rules on every push to main.
 # Needs the repository secret FIREBASE_SERVICE_ACCOUNT_STEP_ECBB5 (see FIREBASE_SETUP.md).
+# Publishing the rules needs the role "Firebase Rules Admin" on that service account.
 name: Deploy to Firebase Hosting
 on:
   push:
@@ -10,6 +12,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Publish Firestore rules
+        continue-on-error: true
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_STEP_ECBB5 }}
+        run: |
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          npx -y firebase-tools@13 deploy --only firestore:rules --project step-ecbb5 --non-interactive
+          rm -f "$RUNNER_TEMP/sa.json"
       - uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}

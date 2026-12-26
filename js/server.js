@@ -14,11 +14,17 @@
     const TABLES = ['Inventory', 'Maintenance', 'Wallets', 'Sales', 'Settings', 'Users', 'Expenses', 'Customers', 'Installments',
         'Suppliers', 'Purchases', 'SupplierPayments', 'InstPayments', 'Returns', 'Serials', 'StockCounts', 'Shifts', 'Audit',
         'Config', 'BranchStock', 'Transfers', 'ProductExtras', 'MaintLog', 'WalletAccounts', 'WalletChecks', 'Counters', 'PurchaseReturns', 'Shortages',
-        'CustPayments', 'CashAdjustments', 'JournalEntries', 'Accounts'];
-    const ADMIN_TABLES = ['Audit'];
+        'CustPayments', 'CashAdjustments', 'JournalEntries', 'Accounts',
+        // optional features (Settings › Features)
+        'Employees', 'Attendance', 'EmpTx', 'Payslips', 'PurchaseOrders', 'Promotions', 'Coupons', 'Loyalty',
+        'BankAccounts', 'BankTx', 'Cheques', 'Assets'];
+    /** Read by administrators only (staff devices do not download them). */
+    const ADMIN_TABLES = ['Audit', 'Employees', 'EmpTx', 'Payslips', 'PurchaseOrders', 'BankAccounts', 'BankTx', 'Assets'];
+    /** Added with the optional features: a device whose database rules are older just sees them empty. */
+    const OPTIONAL_TABLES = ['Employees', 'Attendance', 'EmpTx', 'Payslips', 'PurchaseOrders', 'Promotions', 'Coupons', 'Loyalty', 'BankAccounts', 'BankTx', 'Cheques', 'Assets'];
     const NO_RESTORE = ['Users', 'Audit', 'Counters'];
     /** Documents that get a sequential, gap-free number (per year) once they reach the server. */
-    const NUMBERED = { Sales: { key: 'Invoice_ID', prefix: 'INV' }, Returns: { key: 'ID', prefix: 'RET' }, Purchases: { key: 'ID', prefix: 'PUR' }, PurchaseReturns: { key: 'ID', prefix: 'PRT' }, JournalEntries: { key: 'ID', prefix: 'JE' }, CustPayments: { key: 'ID', prefix: 'RCV' } };
+    const NUMBERED = { Sales: { key: 'Invoice_ID', prefix: 'INV' }, Returns: { key: 'ID', prefix: 'RET' }, Purchases: { key: 'ID', prefix: 'PUR' }, PurchaseReturns: { key: 'ID', prefix: 'PRT' }, JournalEntries: { key: 'ID', prefix: 'JE' }, CustPayments: { key: 'ID', prefix: 'RCV' }, PurchaseOrders: { key: 'ID', prefix: 'PO' } };
     const USER_DOMAIN = '@users.2m-erp.app';
 
     let app = null, auth = null, db = null, FV = null, emulator = null;
@@ -171,7 +177,8 @@
                 tables,
                 pending: Object.values(meta.pending).some(Boolean),
                 offline: Object.values(meta.fromCache).some(Boolean),
-                loaded: TABLES.every(t => meta.loaded[t] || !watched(t))
+                loaded: TABLES.every(t => meta.loaded[t] || !watched(t)),
+                denied: meta.denied || []
             });
             if (!Object.values(meta.pending).some(Boolean) && !Object.values(meta.fromCache).some(Boolean)) {
                 clearTimeout(numberTimer); numberTimer = setTimeout(numberPending, 1500);
@@ -201,6 +208,11 @@
                     setTimeout(() => { if (gen === syncGen && onDataCb) listen(t, attempt + 1); }, 700 * (attempt + 1));
                     return;
                 }
+                if (err && err.code === 'permission-denied' && OPTIONAL_TABLES.includes(t)) {
+                    // database rules not published yet for this feature: work without it
+                    meta.loaded[t] = true; meta.denied = (meta.denied || []).concat(t); emit();
+                    return;
+                }
                 if (onError) onError(t, err, errMsg(err));
             }));
         };
@@ -211,6 +223,7 @@
         unsubs.forEach(u => { try { u(); } catch (e) { } });
         unsubs = []; onDataCb = null;
         TABLES.forEach(t => { cache[t] = []; meta.pending[t] = false; meta.fromCache[t] = false; meta.loaded[t] = false; });
+        meta.denied = [];
     }
 
     // ------------------------------------------------------------------ write batch
@@ -243,7 +256,9 @@
         }
         audit(action, data) {
             const d = Object.assign({}, data);
-            ['password', 'Password', 'current', 'next'].forEach(k => { if (d[k] !== undefined) d[k] = '***'; });
+            ['password', 'Password', 'current', 'next', 'pin', 'approvalPin'].forEach(k => { if (d[k] !== undefined) d[k] = '***'; });
+            if (d.data !== undefined && String(d.data).length > 200) d.data = '[ملف]';
+            if (d.Image) d.Image = '[صورة]';
             let s = ''; try { s = JSON.stringify(d); } catch (e) { s = ''; }
             this.add('Audit', { Time: this.t, User: this.ctx.user, Store: this.ctx.store, Action: action, Details: s.slice(0, 1500) });
         }
@@ -260,6 +275,7 @@
 
     // ------------------------------------------------------------------ business operations
     const IN = 'وارد', OUT = 'سحب';
+    const addDays = (k, n) => { const d = new Date(String(k).slice(0, 10) + 'T00:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
     function addMonths(dateKey, n, weekly) {
         const d = new Date(dateKey + 'T00:00:00');
         if (weekly) d.setDate(d.getDate() + 7 * n); else d.setMonth(d.getMonth() + n);
@@ -340,31 +356,217 @@
     /** Operations that post money or stock: refused while today is inside a closed period. */
     const LEDGER_ACTIONS = ['processSale', 'voidSale', 'processReturn', 'addExpense', 'walletTransaction', 'walletTransfer', 'reconcileWallet', 'reverseWalletTx',
         'payInstallment', 'paySupplier', 'savePurchaseInvoice', 'returnPurchase', 'saveJournalEntry', 'reverseJournalEntry', 'receiveCustomerPayment', 'saveStockCount',
-        'saveNewInstallmentContract', 'closeShift', 'addMaintPart', 'removeMaintPart'];
+        'saveNewInstallmentContract', 'closeShift', 'addMaintPart', 'removeMaintPart',
+        'addEmpTx', 'paySalary', 'receivePO', 'bankTransaction', 'saveCheque', 'setChequeStatus', 'saveAsset', 'disposeAsset', 'applyLateFees'];
     const ACCOUNT_TYPES = ['asset', 'liability', 'equity', 'income', 'expense'];
     const accountOf = code => (window.COA ? COA.ACCOUNTS.find(a => a.code === String(code)) : null) || byKey('Accounts', 'Code', String(code));
+
+    // ---------------- optional features (Settings › Features): switched on/off by the administrator
+    const parseObj = v => { if (v && typeof v === 'object') return v; try { const o = JSON.parse(v || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } };
+    const featOn = key => parseObj(cfgValue('features'))[key] === true;
+    /** A setting of a feature (Config "feat_<key>"). */
+    function fopt(key, opt, def) { const o = parseObj(cfgValue('feat_' + key)); return o[opt] === undefined || o[opt] === '' || o[opt] === null ? optDefault(key, opt, def) : o[opt]; }
+    /** Default of an option as the Settings › Features page shows it (one source of truth for screen and server). */
+    function optDefault(key, opt, def) {
+        const all = window.FeaturesMixin && window.FeaturesMixin.FEATURES;
+        const f = all && all.find(x => x.key === key);
+        const o = f && (f.opts || []).find(x => x.k === opt);
+        return o && o.def !== undefined ? o.def : def;
+    }
+    const truthy = v => v === true || v === 'true' || v === 1 || v === '1';
+    /** Operation → feature it belongs to (refused while the feature is off). */
+    const FEATURE_OF = {
+        saveEmployee: 'hr', checkIn: 'hr', checkOut: 'hr', saveAttendance: 'hr', addEmpTx: 'hr', paySalary: 'hr',
+        savePO: 'po', setPOStatus: 'po', receivePO: 'po', createVariants: 'variants', savePromotion: 'promotions', saveCoupon: 'coupons',
+        adjustPoints: 'loyalty', updateContractInfo: 'inst_plus', applyLateFees: 'inst_plus', markReminded: 'inst_plus', enableTracking: 'tracking',
+        saveBankAccount: 'banks', bankTransaction: 'banks', reconcileBank: 'banks', saveCheque: 'banks', setChequeStatus: 'banks',
+        closeYear: 'year_close', reopenYear: 'year_close', saveAsset: 'assets', disposeAsset: 'assets', publishCatalog: 'catalog'
+    };
+    const FEATURE_NAMES = { hr: 'شؤون الموظفين', po: 'أوامر الشراء', variants: 'متغيرات المنتج', promotions: 'العروض', coupons: 'الكوبونات', loyalty: 'نقاط الولاء', inst_plus: 'ملف التقسيط', tracking: 'تتبع الصيانة', banks: 'البنوك والشيكات', year_close: 'إقفال السنة', assets: 'الأصول الثابتة', catalog: 'الكتالوج' };
+
+    // ---------------- staff permissions (feature "perms"): administrators can do everything
+    const PERM_DEFAULTS = { sell: true, discount: true, credit: true, returns: true, maintenance: true, maint_collect: true, wallets: true, expenses: true, collect: true, shortages: true, see_cost: false, view_stock: false, view_customers: false };
+    const PERM_LABELS = { sell: 'البيع', discount: 'منح الخصم', credit: 'البيع الآجل والتقسيط', returns: 'المرتجعات', maintenance: 'الصيانة', maint_collect: 'تسليم الأجهزة وتحصيل الصيانة', wallets: 'عمليات المحافظ', expenses: 'تسجيل المصروفات', collect: 'التحصيل من العملاء', shortages: 'النواقص' };
+    /** Operation → permission it needs. */
+    const PERM_OF = { processSale: 'sell', processReturn: 'returns', saveMaintenance: 'maintenance', updateMaintenance: 'maintenance', addMaintPart: 'maintenance', walletTransaction: 'wallets', walletTransfer: 'wallets', reconcileWallet: 'wallets', addExpense: 'expenses', payInstallment: 'collect', receiveCustomerPayment: 'collect', addInstallmentPenalty: 'collect', saveShortage: 'shortages', setShortageStatus: 'shortages' };
+    function userPerms(c) {
+        const u = c && c.uid ? cache.Users.find(x => x._id === c.uid) : null;
+        return Object.assign({}, PERM_DEFAULTS, parseObj(u && u.Perms));
+    }
+    /** A clean permissions map from the user dialog (unknown keys dropped). */
+    function permsRec(src) {
+        const p = {};
+        Object.keys(PERM_DEFAULTS).forEach(k => { if (src[k] !== undefined) p[k] = !!src[k]; });
+        p.wallet_list = list(src.wallet_list).map(String).slice(0, 50);
+        return p;
+    }
+    function denyPerm(c, key) {
+        if (!c || c.isAdmin || !featOn('perms')) return null;
+        return userPerms(c)[key] ? null : fail('لا تملك صلاحية ' + (PERM_LABELS[key] || key) + ' — راجع المدير');
+    }
+    function walletAllowed(c, name) {
+        if (!c || c.isAdmin || !featOn('perms')) return true;
+        const allowed = list(userPerms(c).wallet_list);
+        return !allowed.length || allowed.includes(name);
+    }
+
+    // ---------------- manager approval (feature "approvals")
+    // The PIN is the password of a dedicated Firebase Auth account: nothing that could be guessed is stored
+    // in the database, and Firebase limits wrong attempts. Checking it needs the internet.
+    const pinPass = pin => '2m-approve:' + String(pin);
+    async function secondaryAuth(name) {
+        const sec = firebase.apps.find(a => a.name === name) || firebase.initializeApp(window.FIREBASE_CONFIG, name);
+        const sa = sec.auth();
+        if (emulator && !sa.__emu) { sa.useEmulator('http://' + emulator + ':9099', { disableWarnings: true }); sa.__emu = true; }
+        await sa.setPersistence(firebase.auth.Auth.Persistence.NONE);
+        return sa;
+    }
+    async function verifyPin(pin) {
+        const email = cfgValue('approval_email');
+        if (!email) return { ok: false, error: 'لم يُضبط رمز موافقة المدير بعد (الإعدادات › الخصائص)' };
+        if (!/^\d{4,8}$/.test(String(pin || ''))) return { ok: false, error: 'رمز موافقة المدير غير صحيح' };
+        if (!navigator.onLine) return { ok: false, error: 'التحقق من رمز المدير يحتاج اتصالاً بالإنترنت' };
+        try {
+            const sa = await secondaryAuth('approval');
+            await sa.signInWithEmailAndPassword(String(email), pinPass(pin));
+            await sa.signOut();
+            return { ok: true };
+        } catch (e) {
+            const code = (e && e.code) || '';
+            return { ok: false, error: code === 'auth/too-many-requests' ? 'محاولات خاطئة كثيرة: انتظر قليلاً ثم أعد المحاولة' : code === 'auth/network-request-failed' ? 'لا يوجد اتصال بالإنترنت للتحقق من الرمز' : 'رمز موافقة المدير غير صحيح' };
+        }
+    }
+    /** null when allowed; otherwise a refusal the screen answers by asking the manager's PIN. */
+    async function approvalGate(c, d, reasons) {
+        if (!reasons.length || (c && c.isAdmin) || !featOn('approvals')) return null;
+        if (!d.approvalPin) return Object.assign(fail('يلزم موافقة المدير: ' + reasons.join(' • ')), { approval: true, reasons });
+        const v = await verifyPin(d.approvalPin);
+        return v.ok ? null : Object.assign(fail(v.error), { approval: true, reasons, badPin: true });
+    }
+    const approvalOn = () => featOn('approvals');
+
+    // ---------------- loyalty points (feature "loyalty")
+    const pointsOf = customer => round2(cache.Loyalty.filter(l => l.Customer === customer).reduce((t, l) => t + num(l.Points), 0));
+    const customerSpent = customer => cache.Sales.filter(s => !s.Voided && s.Customer === customer).reduce((t, s) => t + num(s.Total), 0);
+    // ---------------- public maintenance tracking (feature "tracking")
+    function randomToken(n) { const a = new Uint8Array(n || 16); crypto.getRandomValues(a); return Array.from(a, b => b.toString(36).padStart(2, '0').slice(-2)).join(''); }
+    const firstName = n => String(n || '').trim().split(/\s+/)[0] || '';
+    const MAINT_STAGES = ['تم الاستلام', 'جاري الفحص', 'جاري الإصلاح', 'جاهز للتسليم', 'تم التسليم'];
+    /** Public status card of a repair (Track/<token>): no phone number, no full name. */
+    function trackDoc(m, status, B, isNew) {
+        const st = String(status || m.Status || MAINT_STAGES[0]);
+        let stage = MAINT_STAGES.indexOf(st);
+        if (stage < 0) stage = /تسليم|Delivered/i.test(st) ? 4 : /جاهز|Ready/i.test(st) ? 3 : /إصلاح/.test(st) ? 2 : /فحص/.test(st) ? 1 : 0;
+        const o = {
+            Ref: m.ID, Device: m.Phone_Type || '', Client: firstName(m.Client_Name), Status: st, Stage: stage, Cancelled: /ملغ|رفض|Cancel/i.test(st),
+            Updated: B.t, Shop: String(cfgValue('shop_name') || '2M'), Phone: String(fopt('tracking', 'phone', '') || ''),
+            Cost: truthy(fopt('tracking', 'show_cost', true)) ? num(m.Final_Cost || m.Expected_Cost) : null, Warranty: !!m.Warranty_Of,
+            History: FV.arrayUnion({ s: st, t: B.t })
+        };
+        if (isNew) o.Created = m.Date || B.t;
+        return o;
+    }
+    /** Outstanding salary advances of an employee (paid advances − advances deducted from salaries). */
+    const advancesOf = empId => round2(cache.EmpTx.filter(t => t.Emp_ID === empId && t.Type === 'advance').reduce((s, t) => s + num(t.Amount), 0)
+        - cache.Payslips.filter(p => p.Emp_ID === empId && !p.Reversed).reduce((s, p) => s + num(p.Advances), 0));
+    /** Money leaving / entering through cash or a wallet for the optional modules. */
+    function payOut(B, method, wallet, amount, note, source) {
+        if (method === 'Wallet') { if (!wallet) return fail('اختر المحفظة'); B.wallet(wallet, OUT, amount, note, source); }
+        else B.cash(-amount);
+        return null;
+    }
+    function payIn(B, method, wallet, amount, note, source) {
+        if (method === 'Wallet') { if (!wallet) return fail('اختر المحفظة'); B.wallet(wallet, IN, amount, note, source); }
+        else B.cash(amount);
+        return null;
+    }
+    const BANK_TYPES = { deposit: 'إيداع من الخزينة', withdraw: 'سحب إلى الخزينة', fee: 'مصروفات بنكية', interest: 'فوائد دائنة', owner_in: 'إيداع من المالك', owner_out: 'سحب للمالك', supplier: 'تحويل لمورد', customer: 'تحويل من عميل', cheque_in: 'تحصيل شيك', cheque_out: 'صرف شيك', asset: 'شراء أصل' };
+    const bankBalance = name => {
+        const a = byKey('BankAccounts', 'Name', name);
+        const sign = t => (['deposit', 'interest', 'owner_in', 'customer', 'cheque_in'].includes(t.Type) ? 1 : -1);
+        return round2(num(a && a.Opening) + cache.BankTx.filter(t => t.Bank === name).reduce((s, t) => s + sign(t) * num(t.Amount), 0));
+    };
 
     const SHORT_OPEN = 'مطلوب';
     const SHORT_STATUSES = ['مطلوب', 'تم الطلب', 'وصل', 'تم إبلاغ العميل', 'ملغي'];
     const ACTIONS = {
         // ---------------- sales
-        processSale(d, B, c) {
+        async processSale(d, B, c) {
             const co = d.checkoutDetails || {};
             const items = list(d.items).filter(i => num(i.qty) > 0);
             if (!items.length) return fail('السلة فارغة');
             const type = co.type || 'Cash';
-            // discounts: per line (amount on the line) and on the whole invoice
-            const gross = round2(items.reduce((t, i) => t + num(i.price) * num(i.qty), 0));
-            const lineDisc = round2(items.reduce((t, i) => t + Math.max(0, num(i.disc)), 0));
-            const invDisc = round2(Math.max(0, num(co.discount)));
-            const discount = round2(lineDisc + invDisc);
-            if (items.some(i => num(i.disc) > num(i.price) * num(i.qty))) return fail('خصم السطر أكبر من قيمته');
-            if (discount > gross) return fail('الخصم أكبر من قيمة الفاتورة');
-            const maxPct = num(cfgValue('max_discount_pct'));
-            if (!c.isAdmin && maxPct > 0 && gross > 0 && discount / gross * 100 > maxPct + 0.001) return fail('الخصم يتجاوز الحد المسموح للموظف (' + maxPct + '%) — يلزم المدير');
-            const total = round2(gross - discount);
+            const day = todayKey();
             const customer = String(co.customer || '').trim() || 'عميل نقدي';
             if ((type === 'Credit' || type === 'Installment') && customer === 'عميل نقدي') return fail('اسم العميل إلزامي في البيع الآجل والتقسيط');
+            if (type === 'Credit' || type === 'Installment') { const deny = denyPerm(c, 'credit'); if (deny) return deny; }
+            // automatic promotions: the screen's discounts are accepted only when the rules grant them
+            const promoOn = featOn('promotions');
+            const P = promoOn ? Pricing.promotions(items.map(i => ({ code: i.code, price: num(i.price), qty: num(i.qty), disc: num(i.disc) })), cache.Promotions, code => byKey('Inventory', 'Code', code), day) : null;
+            items.forEach((i, k) => {
+                const claim = promoOn ? round2(Math.max(0, num(i.promoDisc))) : 0;
+                i.promoDisc = P && claim <= P.lines[k].disc + 0.01 ? claim : (claim ? -1 : 0);
+                i.promo = i.promoDisc > 0 ? P.lines[k].promo : '';
+            });
+            if (items.some(i => i.promoDisc < 0)) return fail('تغيّرت العروض المتاحة: حدّث السلة وأعد المحاولة');
+            const promoOrder = promoOn ? round2(Math.max(0, num(co.promoOrder))) : 0;
+            if (promoOn && promoOrder > P.order + 0.01) return fail('تغيّرت العروض المتاحة: حدّث السلة وأعد المحاولة');
+            // discounts: per line (amount on the line) and on the whole invoice
+            const gross = round2(items.reduce((t, i) => t + num(i.price) * num(i.qty), 0));
+            const manualLine = round2(items.reduce((t, i) => t + Math.max(0, num(i.disc)), 0));
+            const promoLine = round2(items.reduce((t, i) => t + i.promoDisc, 0));
+            const manualInv = round2(Math.max(0, num(co.discount)));
+            if (items.some(i => Math.max(0, num(i.disc)) + i.promoDisc > num(i.price) * num(i.qty) + 0.001)) return fail('خصم السطر أكبر من قيمته');
+            // coupon and loyalty points: valued here, never trusted from the screen
+            let couponDisc = 0, coupon = null;
+            const net0 = round2(gross - manualLine - promoLine - manualInv - promoOrder);
+            if (co.coupon) {
+                if (!featOn('coupons')) return fail('كوبونات الخصم غير مفعلة');
+                coupon = byKey('Coupons', 'Code', String(co.coupon).trim().toUpperCase());
+                const v = Pricing.couponValue(coupon, net0, day);
+                if (v.error) return fail(v.error);
+                couponDisc = v.value;
+                if (co.couponDisc !== undefined && Math.abs(couponDisc - num(co.couponDisc)) > 0.01) return fail('تغيّرت قيمة كود الخصم إلى ' + couponDisc + ': راجع الفاتورة وأعد المحاولة');
+            }
+            let pointsDisc = 0, redeem = 0;
+            if (num(co.redeemPoints) > 0) {
+                if (!featOn('loyalty')) return fail('نقاط الولاء غير مفعلة');
+                if (customer === 'عميل نقدي') return fail('استبدال النقاط يحتاج اسم العميل');
+                redeem = Math.floor(num(co.redeemPoints));
+                const bal = pointsOf(customer);
+                if (redeem > bal) return fail('رصيد نقاط العميل ' + bal + ' فقط');
+                if (redeem < num(fopt('loyalty', 'min_redeem', 0))) return fail('الحد الأدنى للاستبدال ' + num(fopt('loyalty', 'min_redeem', 0)) + ' نقطة');
+                pointsDisc = round2(Math.min(redeem * num(fopt('loyalty', 'point_value', 0.1)), Math.max(0, net0 - couponDisc)));
+            }
+            const autoDisc = round2(promoLine + promoOrder + couponDisc + pointsDisc);
+            const invDisc = round2(manualInv + promoOrder + couponDisc + pointsDisc);
+            const lineDisc = round2(manualLine + promoLine);
+            const discount = round2(lineDisc + invDisc);
+            const manualDisc = round2(manualLine + manualInv);
+            if (discount > gross + 0.001) return fail('الخصم أكبر من قيمة الفاتورة');
+            if (manualDisc > 0) { const deny = denyPerm(c, 'discount'); if (deny) return deny; }
+            // the manager approves: a big discount, selling below cost (the employee's own discounts only)
+            const reasons = [];
+            const maxPct = num(cfgValue('max_discount_pct'));
+            const pct = gross > 0 ? manualDisc / gross * 100 : 0;
+            if (!c.isAdmin && maxPct > 0 && pct > maxPct + 0.001) {
+                if (!approvalOn()) return fail('الخصم يتجاوز الحد المسموح للموظف (' + maxPct + '%) — يلزم المدير');
+                reasons.push('خصم ' + round2(pct) + '% أكبر من حد الموظف ' + maxPct + '%');
+            }
+            if (approvalOn()) {
+                const lim = num(fopt('approvals', 'discount_pct', 10));
+                if (lim > 0 && pct > lim + 0.001 && !reasons.length) reasons.push('خصم ' + round2(pct) + '% (الحد ' + lim + '%)');
+                if (truthy(fopt('approvals', 'below_cost', true))) {
+                    items.forEach(i => {
+                        const p = byKey('Inventory', 'Code', i.code);
+                        const unit = (num(i.price) * num(i.qty) - Math.max(0, num(i.disc))) / num(i.qty);
+                        if (p && num(p.Cost_Price) > 0 && unit < num(p.Cost_Price) - 0.001) reasons.push('بيع ' + (i.name || p.Product_Name) + ' بأقل من التكلفة');
+                    });
+                }
+            }
+            const gate = await approvalGate(c, d, reasons);
+            if (gate) return gate;
+            const total = round2(gross - discount);
             const short = stockShortages(items, B.ctx.store);
             if (short.length && !allowNegative() && !(d.override && c.isAdmin)) {
                 return Object.assign(fail('الكمية غير متوفرة: ' + short.map(x => x.name + ' (المتاح ' + x.have + ' والمطلوب ' + x.need + ')').join('، ')), { stock: true, shortages: short });
@@ -409,17 +611,35 @@
             const lines = items.map(i => {
                 const p = byKey('Inventory', 'Code', i.code);
                 const o = { code: String(i.code), name: i.name || (p ? p.Product_Name : ''), price: num(i.price), qty: num(i.qty), cost: p ? round2(p.Cost_Price) : 0 };
-                if (num(i.disc) > 0) o.disc = round2(i.disc);
+                const ld = round2(Math.max(0, num(i.disc)) + i.promoDisc);
+                if (ld > 0) o.disc = ld;
+                if (i.promoDisc > 0) { o.promo = i.promo; o.promoDisc = i.promoDisc; }
                 if (i.serial) { o.serial = String(i.serial).trim(); o.warrantyMonths = num(i.warrantyMonths); }
+                if (i.listPrice !== undefined && num(i.listPrice) !== num(i.price)) o.listPrice = num(i.listPrice);
                 return o;
             });
-            B.set('Sales', id, B.stamp({ Invoice_ID: id, Date: B.t, Customer: customer, Payment_Type: type, Total: total, Paid: paid, Wallet_Name: walletName, Contract_ID: contractId, Items_JSON: JSON.stringify(lines), Funds_Updated: upd, Gross: gross, Discount: discount, Invoice_Discount: invDisc, Payments_JSON: payments.length ? JSON.stringify(payments) : '', Negative_Stock: short.length ? short.map(x => x.code).join(',') : '', VAT: vatIn(total, vatRate()), VAT_Rate: vatRate() }), false);
+            const rec = { Invoice_ID: id, Date: B.t, Customer: customer, Payment_Type: type, Total: total, Paid: paid, Wallet_Name: walletName, Contract_ID: contractId, Items_JSON: JSON.stringify(lines), Funds_Updated: upd, Gross: gross, Discount: discount, Invoice_Discount: invDisc, Payments_JSON: payments.length ? JSON.stringify(payments) : '', Negative_Stock: short.length ? short.map(x => x.code).join(',') : '', VAT: vatIn(total, vatRate()), VAT_Rate: vatRate() };
+            if (autoDisc) Object.assign(rec, { Promo_Discount: round2(promoLine + promoOrder), Coupon: coupon ? coupon.Code : '', Coupon_Discount: couponDisc, Points_Redeemed: redeem, Points_Discount: pointsDisc });
+            if (promoOrder) rec.Order_Promo = P.orderPromo;
+            if (co.priceList) rec.Price_List = String(co.priceList);
+            if (reasons.length) Object.assign(rec, { Approved: reasons.join(' • '), Approved_At: B.t });
+            if (!navigator.onLine) rec.Offline = true;
+            B.set('Sales', id, B.stamp(rec), false);
             lines.forEach(it => {
                 B.stock(it.code, -it.qty);
                 if (it.serial) markSerialSold(B, it, id, customer);
             });
             B.customer(customer);
-            return { invoiceId: id, contractId };
+            if (coupon) B.inc('Coupons', coupon.Code, 'Used', 1);
+            // loyalty: points used and earned on this invoice
+            let earned = 0;
+            if (featOn('loyalty') && customer !== 'عميل نقدي') {
+                if (redeem) B.add('Loyalty', B.stamp({ ID: newId('LP'), Date: B.t, Customer: customer, Points: -redeem, Type: 'redeem', Ref: id, Value: pointsDisc, Note: 'استبدال على فاتورة' }));
+                const tier = Pricing.tierOf(customerSpent(customer), fopt('loyalty', 'tiers', ''));
+                earned = Pricing.earnPoints(total, fopt('loyalty', 'earn_per', 10), tier ? tier.mult : 1);
+                if (earned) B.add('Loyalty', B.stamp({ ID: newId('LP'), Date: B.t, Customer: customer, Points: earned, Type: 'earn', Ref: id, Note: tier ? 'فئة ' + tier.name : '' }));
+            }
+            return { invoiceId: id, contractId, total, earned, approved: reasons.length ? reasons : undefined };
         },
         voidSale(d, B, c) {
             const deny = isAdminOnly(c); if (deny) return deny;
@@ -444,14 +664,28 @@
             }
             if (contract) B.set('Installments', contract._id, { Voided: true, Voided_At: B.t });
             B.set('Sales', s._id, { Voided: true, Voided_By: B.ctx.user, Voided_At: B.t, Void_Reason: reason });
+            if (s.Coupon && byKey('Coupons', 'Code', s.Coupon)) B.inc('Coupons', s.Coupon, 'Used', -1);
+            // loyalty points of the invoice go back: earned ones are taken, redeemed ones returned
+            cache.Loyalty.filter(l => String(l.Ref) === String(s.Invoice_ID) && num(l.Points)).forEach(l => {
+                B.add('Loyalty', B.stamp({ ID: newId('LP'), Date: B.t, Customer: l.Customer, Points: -num(l.Points), Type: 'reverse', Ref: s.Invoice_ID, Note: 'إلغاء فاتورة' }));
+            });
             return {};
         },
-        processReturn(d, B) {
+        async processReturn(d, B, c) {
             const items = list(d.items).filter(i => num(i.qty) > 0);
             if (!items.length) return fail('لا توجد أصناف للمرتجع');
             const sale = d.invoiceId ? byKey('Sales', 'Invoice_ID', d.invoiceId) : null;
             if (d.invoiceId && !sale) return fail('الفاتورة الأصلية غير موجودة');
             if (sale && sale.Voided) return fail('الفاتورة ملغاة ولا يمكن الإرجاع منها');
+            const reasons = [];
+            if (approvalOn()) {
+                const maxDays = num(fopt('approvals', 'return_days', 14));
+                const age = sale ? Math.floor((Date.now() - new Date(sale.Date).getTime()) / 86400000) : 0;
+                if (sale && maxDays > 0 && age > maxDays) reasons.push('مرتجع بعد ' + age + ' يوم من البيع (الحد ' + maxDays + ')');
+                if (!sale && truthy(fopt('approvals', 'return_noinv', true))) reasons.push('مرتجع بدون فاتورة');
+            }
+            const gate = await approvalGate(c, d, reasons);
+            if (gate) return gate;
             const saleLines = sale ? list(sale.Items_JSON) : [];
             if (sale) {
                 const prev = cache.Returns.filter(r => String(r.Invoice_ID) === String(d.invoiceId));
@@ -487,8 +721,15 @@
             B.set('Returns', id, B.stamp({
                 ID: id, Date: B.t, Invoice_ID: d.invoiceId || '', Customer: d.customer || '', Items_JSON: JSON.stringify(items),
                 Total: total, Cost: round2(cost), Refund_Method: method, Wallet_Name: d.walletName || '', Reason: d.reason || '',
-                VAT: vatIn(total, sale ? num(sale.VAT_Rate) : vatRate()), VAT_Rate: sale ? num(sale.VAT_Rate) : vatRate()
+                VAT: vatIn(total, sale ? num(sale.VAT_Rate) : vatRate()), VAT_Rate: sale ? num(sale.VAT_Rate) : vatRate(),
+                Approved: reasons.join(' • ')
             }), false);
+            // loyalty: the points earned on the returned part are taken back
+            if (sale && num(sale.Total) > 0) {
+                const earned = cache.Loyalty.filter(l => String(l.Ref) === String(sale.Invoice_ID) && l.Type === 'earn').reduce((t, l) => t + num(l.Points), 0);
+                const back = Math.min(earned, Math.round(earned * total / num(sale.Total)));
+                if (back > 0) B.add('Loyalty', B.stamp({ ID: newId('LP'), Date: B.t, Customer: sale.Customer, Points: -back, Type: 'reverse', Ref: id, Note: 'مرتجع من ' + (sale.Doc_No || sale.Invoice_ID) }));
+            }
             return { id, total };
         },
 
@@ -502,6 +743,14 @@
                 Cost_Price: num(d.Cost_Price), Selling_Price: num(d.Selling_Price), Stock: num(d.Stock), Min_Stock: num(d.Min_Stock)
             };
             if (!exists) rec.Created = B.t;
+            if (d.Wholesale_Price !== undefined) rec.Wholesale_Price = num(d.Wholesale_Price);
+            if (d.Parent !== undefined) rec.Parent = String(d.Parent || '').trim();
+            if (d.Attrs !== undefined) rec.Attrs = String(d.Attrs || '').trim();
+            if (d.Image !== undefined) {
+                const img = String(d.Image || '');
+                if (img && (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(img) || img.length > 90000)) return fail('صورة المنتج غير صالحة أو حجمها كبير');
+                rec.Image = img;
+            }
             B.set('Inventory', code, rec);
             if (d.Warranty_Months !== undefined || d.Track_Serial !== undefined) {
                 B.set('ProductExtras', code, { Code: code, Warranty_Months: num(d.Warranty_Months), Track_Serial: !!d.Track_Serial });
@@ -542,22 +791,46 @@
         saveMaintenance(d, B) {
             if (!d.Client_Name || !d.Phone_Type || !d.Issue) return fail('اسم العميل والموديل ووصف العطل مطلوبة');
             const id = newId('M');
-            B.set('Maintenance', id, B.stamp({
+            const rec = {
                 ID: id, Date: B.t, Client_Name: String(d.Client_Name).trim(), Phone_Number: d.Phone_Number || '', Phone_Type: d.Phone_Type,
                 Issue: d.Issue, Expected_Cost: num(d.Expected_Cost), Status: 'تم الاستلام'
-            }), false);
-            B.add('MaintLog', { Time: B.t, Maint_Key: id, Status: 'تم الاستلام', Note: 'تم استلام الجهاز', User: B.ctx.user });
+            };
+            // repair warranty: the same device back within the warranty days is repaired free of charge
+            if (d.Warranty_Of) {
+                if (!featOn('repair_warranty')) return fail('ضمان الإصلاح غير مفعل');
+                const prev = byKey('Maintenance', 'ID', d.Warranty_Of);
+                if (!prev || !/تسليم|Delivered/i.test(prev.Status || '')) return fail('الإصلاح السابق غير موجود أو لم يُسلَّم');
+                const days = num(fopt('repair_warranty', 'days', 30));
+                const age = Math.floor((Date.now() - new Date(prev.Delivered_Date || prev.Collected_Date || prev.Date).getTime()) / 86400000);
+                if (days > 0 && age > days) return fail('انتهى ضمان الإصلاح السابق (' + age + ' يوم من التسليم، والضمان ' + days + ' يوم)');
+                Object.assign(rec, { Warranty_Of: prev.ID, Expected_Cost: 0 });
+            }
+            let token = '';
+            if (featOn('tracking')) { token = randomToken(12); rec.Track_Token = token; }
+            B.set('Maintenance', id, B.stamp(rec), false);
+            B.add('MaintLog', { Time: B.t, Maint_Key: id, Status: 'تم الاستلام', Note: rec.Warranty_Of ? 'استلام بضمان إصلاح ' + rec.Warranty_Of : 'تم استلام الجهاز', User: B.ctx.user });
+            if (token) B.set('Track', token, trackDoc(rec, 'تم الاستلام', B, true), false);
             B.customer(String(d.Client_Name).trim(), d.Phone_Number);
-            return { id };
+            return { id, token };
         },
-        updateMaintenance(d, B) {
+        enableTracking(d, B) {
+            const m = byKey('Maintenance', 'ID', d.id);
+            if (!m) return fail('طلب الصيانة غير موجود');
+            if (m.Track_Token) return { token: m.Track_Token };
+            const token = randomToken(12);
+            B.set('Maintenance', m.ID, { Track_Token: token });
+            B.set('Track', token, trackDoc(m, m.Status || 'تم الاستلام', B, true), false);
+            return { token };
+        },
+        updateMaintenance(d, B, c) {
             const id = d.id || d.key;
             const m = byKey('Maintenance', 'ID', id);
             if (!m) return fail('طلب الصيانة غير موجود');
             const rec = {};
+            if (d.status && /تسليم|Delivered/i.test(d.status) && !m.Collected) { const deny = denyPerm(c, 'maint_collect'); if (deny) return deny; }
             // delivery: the repair is paid now (once), into the drawer or a wallet
             if (d.status && /تسليم|Delivered/i.test(d.status) && !m.Collected) {
-                const amount = round2(d.collectAmount !== undefined && d.collectAmount !== '' ? d.collectAmount : (d.finalCost !== undefined && d.finalCost !== '' ? d.finalCost : (m.Final_Cost || m.Expected_Cost)));
+                const amount = round2(d.collectAmount !== undefined && d.collectAmount !== '' ? d.collectAmount : (d.finalCost !== undefined && d.finalCost !== '' ? d.finalCost : (m.Warranty_Of ? 0 : (m.Final_Cost || m.Expected_Cost))));
                 if (amount < 0) return fail('مبلغ التحصيل غير صحيح');
                 const method = d.collectMethod === 'Wallet' ? 'Wallet' : 'Cash';
                 if (amount > 0) {
@@ -574,13 +847,18 @@
             if (d.status && /تسليم|Delivered/i.test(d.status)) rec.Delivered_Date = B.t;
             B.set('Maintenance', id, rec);
             B.add('MaintLog', { Time: B.t, Maint_Key: id, Status: d.status || '', Note: d.note || '', User: B.ctx.user });
+            if (m.Track_Token && (d.status || rec.Final_Cost !== undefined)) B.set('Track', m.Track_Token, trackDoc(Object.assign({}, m, rec), rec.Status || m.Status, B, false));
             return {};
         },
 
         // ---------------- cash, expenses, wallets
-        addExpense(d, B) {
+        async addExpense(d, B, c) {
             const amount = round2(d.amount);
             if (!d.description || amount <= 0) return fail('أدخل البيان والمبلغ');
+            const expMax = approvalOn() ? num(fopt('approvals', 'expense_max', 0)) : 0;
+            const reasons = expMax > 0 && amount > expMax ? ['مصروف ' + amount + ' أكبر من ' + expMax] : [];
+            const gate = await approvalGate(c, d, reasons);
+            if (gate) return gate;
             const method = d.paymentMethod === 'Wallet' ? 'Wallet' : 'Cash';
             if (method === 'Wallet' && !d.walletName) return fail('اختر المحفظة');
             const account = String(d.account || '5100');
@@ -624,7 +902,7 @@
             }
             return {};
         },
-        walletTransaction(d, B, c) {
+        async walletTransaction(d, B, c) {
             const name = String(d.wallet || '').trim();
             const amount = round2(d.amount);
             if (!name || amount <= 0) return fail('اختر المحفظة وأدخل المبلغ');
@@ -637,7 +915,13 @@
             const fee = d.fee !== undefined && d.fee !== '' ? round2(d.fee) : (d.profit !== undefined && d.profit !== '' ? round2(d.profit) : calc.fee);
             const cost = d.cost !== undefined && d.cost !== '' ? round2(d.cost) : calc.cost;
             const ref = String(d.ref || '').trim();
-            const override = !!d.override && c.isAdmin;
+            if (!walletAllowed(c, name)) return fail('غير مسموح لك بالعمل على المحفظة ' + name);
+            let override = !!d.override && c.isAdmin;
+            if (d.override && !c.isAdmin && approvalOn() && truthy(fopt('approvals', 'wallet_override', true))) {
+                const gate = await approvalGate(c, d, ['تجاوز حدود المحفظة أو رقم عملية مكرر']);
+                if (gate) return gate;
+                override = true;
+            }
             if (ref && !override) {
                 const dup = find('Wallets', t => !t.Reversed && String(t.Ref_No || '') === ref);
                 if (dup) return Object.assign(fail('رقم العملية ' + ref + ' مسجل من قبل (' + (dup.Wallet_Name || '') + ')'), { duplicate: true });
@@ -784,7 +1068,9 @@
             const name = String(d.name || '').trim();
             if (!name) return fail('اسم العميل مطلوب');
             if (!d.editing && byKey('Customers', 'Name', name)) return fail('العميل مسجل بالفعل');
-            B.set('Customers', name, { Name: name, Phone: d.phone || '', Notes: d.notes || '' });
+            const rec = { Name: name, Phone: d.phone || '', Notes: d.notes || '' };
+            if (d.priceList !== undefined) rec.Price_List = String(d.priceList || '');
+            B.set('Customers', name, rec);
             return {};
         },
         saveSupplier(d, B) {
@@ -999,6 +1285,490 @@
             return {};
         },
 
+        // ================================================================ optional features (Settings › Features)
+        // ---------------- manager approval PIN
+        async setApprovalPin(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const pin = String(d.pin || '');
+            if (!/^\d{4,8}$/.test(pin)) return fail('الرمز من 4 إلى 8 أرقام');
+            if (/^(\d)\1+$/.test(pin) || '01234567890'.includes(pin) || '98765432109'.includes(pin)) return fail('اختر رمزاً أصعب من الأرقام المكررة أو المتتالية');
+            const email = 'pin-' + randomToken(10) + USER_DOMAIN;
+            const sa = await secondaryAuth('approval');
+            await sa.createUserWithEmailAndPassword(email, pinPass(pin));
+            await sa.signOut();
+            B.set('Config', 'approval_email', { Key: 'approval_email', Value: email }, false);
+            return {};
+        },
+        /** Manager approval for a check done on the screen (credit limit...). */
+        async verifyApproval(d, B) {
+            const reasons = [String(d.reason || 'عملية تحتاج موافقة المدير').slice(0, 200)];
+            if (!d.approvalPin) return Object.assign(fail('يلزم موافقة المدير: ' + reasons[0]), { approval: true, reasons });
+            const v = await verifyPin(d.approvalPin);
+            if (!v.ok) return Object.assign(fail(v.error), { approval: true, reasons, badPin: true });
+            B.audit('approval', { reason: reasons[0] });
+            B.noAudit = true;
+            return {};
+        },
+
+        // ---------------- HR: employees, attendance, advances, payroll
+        saveEmployee(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const name = String(d.Name || '').trim();
+            if (!name) return fail('اسم الموظف مطلوب');
+            if (!d.ID && find('Employees', e => String(e.Name).trim() === name)) return fail('يوجد موظف بنفس الاسم');
+            const id = d.ID || newId('EMP');
+            const uname = String(d.Username || '').trim();
+            if (uname && find('Employees', e => e.Username === uname && e.ID !== id)) return fail('هذا المستخدم مرتبط بموظف آخر');
+            const rec = {
+                ID: id, Name: name, Phone: String(d.Phone || ''), Job: String(d.Job || ''), Username: uname, Salary: round2(d.Salary),
+                Commission_Pct: d.Commission_Pct === '' || d.Commission_Pct === undefined || d.Commission_Pct === null ? '' : num(d.Commission_Pct), Tech_Pct: num(d.Tech_Pct),
+                Start_Date: String(d.Start_Date || '').slice(0, 10), Active: !(d.Active === false || d.Active === 'false'), Notes: String(d.Notes || '')
+            };
+            if (!d.ID) rec.Created = B.t;
+            B.set('Employees', id, rec);
+            return { id };
+        },
+        checkIn(d, B) {
+            const day = todayKey(), key = B.ctx.user + '|' + day;
+            const ex = find('Attendance', a => a.User === B.ctx.user && a.Day === day);
+            if (ex && ex.In) return fail('تم تسجيل حضورك اليوم الساعة ' + new Date(ex.In).toTimeString().slice(0, 5));
+            B.set('Attendance', key, B.stamp({ ID: key, Day: day, In: B.t, Out: '', Hours: 0, Status: 'present' }), false);
+            return {};
+        },
+        checkOut(d, B) {
+            const day = todayKey();
+            const ex = find('Attendance', a => a.User === B.ctx.user && a.Day === day);
+            if (!ex || !ex.In) return fail('سجّل الحضور أولاً');
+            const hours = round2((Date.now() - new Date(ex.In).getTime()) / 3600000);
+            B.set('Attendance', ex.ID, { User: ex.User, Out: B.t, Hours: hours });
+            return { hours };
+        },
+        saveAttendance(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const user = String(d.user || '').trim(), day = String(d.day || '').slice(0, 10);
+            if (!user || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return fail('حدد الموظف واليوم');
+            const status = ['present', 'late', 'absent', 'leave'].includes(d.status) ? d.status : 'present';
+            const at = hm => (/^\d{1,2}:\d{2}$/.test(String(hm || '')) ? new Date(day + 'T' + String(hm).padStart(5, '0') + ':00').toISOString() : '');
+            const tin = ['present', 'late'].includes(status) ? at(d.in) : '', tout = ['present', 'late'].includes(status) ? at(d.out) : '';
+            const hours = tin && tout ? Math.max(0, round2((new Date(tout) - new Date(tin)) / 3600000)) : 0;
+            const key = user + '|' + day;
+            B.set('Attendance', key, { ID: key, Day: day, User: user, Store: d.store || B.ctx.store, In: tin, Out: tout, Hours: hours, Status: status, Note: String(d.note || ''), Edited_By: B.ctx.user, Edited_At: B.t });
+            return {};
+        },
+        addEmpTx(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const e = byKey('Employees', 'ID', d.empId);
+            if (!e) return fail('اختر الموظف');
+            const type = ['advance', 'bonus', 'deduction'].includes(d.type) ? d.type : '';
+            if (!type) return fail('نوع الحركة غير معروف');
+            const amount = round2(d.amount);
+            if (amount <= 0) return fail('أدخل المبلغ');
+            const month = /^\d{4}-\d{2}$/.test(String(d.month || '')) ? String(d.month) : todayKey().slice(0, 7);
+            const method = d.method === 'Wallet' ? 'Wallet' : 'Cash';
+            if (type === 'advance') { const bad = payOut(B, method, d.walletName, amount, 'سلفة ' + e.Name, 'hr'); if (bad) return bad; }
+            const id = newId('ET');
+            B.set('EmpTx', id, B.stamp({
+                ID: id, Date: B.t, Emp_ID: e.ID, Emp_Name: e.Name, Type: type, Amount: amount, Month: month,
+                Method: type === 'advance' ? method : '', Wallet_Name: type === 'advance' && method === 'Wallet' ? String(d.walletName) : '', Note: String(d.note || '')
+            }), false);
+            return { id };
+        },
+        paySalary(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const e = byKey('Employees', 'ID', d.empId);
+            if (!e) return fail('الموظف غير موجود');
+            const month = String(d.month || '');
+            if (!/^\d{4}-\d{2}$/.test(month)) return fail('حدد الشهر');
+            if (find('Payslips', p => p.Emp_ID === e.ID && p.Month === month && !p.Reversed)) return fail('تم صرف راتب ' + e.Name + ' عن شهر ' + month + ' من قبل');
+            const base = round2(d.base), commission = round2(d.commission), bonus = round2(d.bonus), deductions = round2(d.deductions);
+            if ([base, commission, bonus, deductions].some(v => v < 0)) return fail('القيم لا تكون سالبة');
+            const gross = round2(base + commission + bonus - deductions);
+            if (gross < 0) return fail('الخصومات أكبر من المستحق');
+            const adv = round2(Math.min(Math.max(0, num(d.advances)), Math.max(0, advancesOf(e.ID)), gross));
+            const net = round2(gross - adv);
+            const method = d.method === 'Wallet' ? 'Wallet' : 'Cash';
+            if (net > 0) { const bad = payOut(B, method, d.walletName, net, 'راتب ' + e.Name + ' ' + month, 'hr'); if (bad) return bad; }
+            const id = newId('PS');
+            B.set('Payslips', id, B.stamp({
+                ID: id, Date: B.t, Month: month, Emp_ID: e.ID, Emp_Name: e.Name, Base: base, Commission: commission, Bonus: bonus, Deductions: deductions,
+                Gross: gross, Advances: adv, Net: net, Method: method, Wallet_Name: method === 'Wallet' ? String(d.walletName || '') : '', Days: num(d.days), Note: String(d.note || '')
+            }), false);
+            return { id, net };
+        },
+
+        // ---------------- purchase orders
+        savePO(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const s = byKey('Suppliers', 'ID', d.supplierId);
+            if (!s) return fail('حدد المورد');
+            const items = list(d.items).filter(i => num(i.qty) > 0).map(i => ({ code: String(i.code), name: String(i.name || ''), qty: num(i.qty), cost: round2(i.cost), received: 0 }));
+            if (!items.length) return fail('أضف صنفاً واحداً على الأقل');
+            const ex = d.id ? byKey('PurchaseOrders', 'ID', d.id) : null;
+            if (d.id && !ex) return fail('أمر الشراء غير موجود');
+            if (ex && ex.Status !== 'مسودة') return fail('لا يمكن تعديل أمر شراء بعد تأكيده');
+            const id = ex ? ex.ID : newId('PO');
+            const rec = { Supplier_ID: s.ID, Supplier_Name: s.Name, Items_JSON: JSON.stringify(items), Total: round2(items.reduce((t, i) => t + i.qty * i.cost, 0)), Expected_Date: String(d.expected || '').slice(0, 10), Note: String(d.note || '') };
+            if (!ex) Object.assign(rec, B.stamp({ ID: id, Date: B.t, Status: 'مسودة' }));
+            if (d.confirm) Object.assign(rec, { Status: 'مؤكد', Confirmed_At: B.t, Confirmed_By: B.ctx.user });
+            B.set('PurchaseOrders', id, rec);
+            return { id };
+        },
+        setPOStatus(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const po = byKey('PurchaseOrders', 'ID', d.id);
+            if (!po) return fail('أمر الشراء غير موجود');
+            if (d.status === 'مؤكد') {
+                if (po.Status !== 'مسودة') return fail('أمر الشراء ليس مسودة');
+                B.set('PurchaseOrders', po.ID, { Status: 'مؤكد', Confirmed_At: B.t, Confirmed_By: B.ctx.user });
+            } else if (d.status === 'ملغي') {
+                if (['مستلم', 'ملغي', 'مغلق'].includes(po.Status)) return fail('أمر الشراء ' + po.Status);
+                const anyIn = list(po.Items_JSON).some(i => num(i.received) > 0);
+                B.set('PurchaseOrders', po.ID, { Status: anyIn ? 'مغلق' : 'ملغي', Cancel_Reason: String(d.reason || ''), Cancelled_At: B.t, Cancelled_By: B.ctx.user });
+            } else return fail('حالة غير معروفة');
+            return {};
+        },
+        receivePO(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const po = byKey('PurchaseOrders', 'ID', d.id);
+            if (!po) return fail('أمر الشراء غير موجود');
+            if (!['مؤكد', 'استلام جزئي'].includes(po.Status)) return fail('أكّد أمر الشراء أولاً');
+            const lines = list(po.Items_JSON);
+            const take = list(d.items).filter(i => num(i.qty) > 0);
+            if (!take.length) return fail('حدد الكميات المستلمة');
+            const items = [];
+            for (const t of take) {
+                const l = lines.find(x => String(x.code) === String(t.code));
+                if (!l) return fail('الصنف ' + t.code + ' ليس في أمر الشراء');
+                const left = round2(num(l.qty) - num(l.received));
+                if (num(t.qty) > left + 0.0001) return fail('الكمية المستلمة من ' + (l.name || l.code) + ' أكبر من المتبقي (' + left + ')');
+                l.received = round2(num(l.received) + num(t.qty));
+                const it = { code: l.code, name: l.name, qty: num(t.qty), cost: t.cost !== undefined && t.cost !== '' ? round2(t.cost) : num(l.cost) };
+                if (t.serials && list(t.serials).length) it.serials = list(t.serials);
+                items.push(it);
+            }
+            const res = ACTIONS.savePurchaseInvoice({ supplierId: po.Supplier_ID, items, paymentType: d.paymentType, paid: d.paid, vat: d.vat, note: 'استلام أمر الشراء ' + (po.Doc_No || po.ID) + (d.note ? ' — ' + d.note : '') }, B, c);
+            if (res.success === false) return res;
+            const done = lines.every(x => num(x.received) >= num(x.qty));
+            B.set('PurchaseOrders', po.ID, { Items_JSON: JSON.stringify(lines), Status: done ? 'مستلم' : 'استلام جزئي', Purchase_IDs: FV.arrayUnion(res.id), Last_Receipt: B.t });
+            return { id: po.ID, purchaseId: res.id };
+        },
+
+        // ---------------- product variants
+        createVariants(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const parent = String(d.parent || '').trim();
+            if (!parent) return fail('اسم المنتج الأساسي مطلوب');
+            const rows = list(d.rows).filter(r => String(r.code || '').trim() && String(r.attrs || '').trim());
+            if (!rows.length) return fail('لا توجد متغيرات لإنشائها');
+            if (rows.length > 200) return fail('الحد الأقصى 200 متغير في المرة الواحدة');
+            const seen = new Set();
+            for (const r of rows) {
+                const code = String(r.code).trim();
+                if (seen.has(code)) return fail('الكود ' + code + ' مكرر');
+                seen.add(code);
+                if (byKey('Inventory', 'Code', code)) return fail('الكود ' + code + ' مستخدم لمنتج آخر');
+            }
+            rows.forEach(r => {
+                const code = String(r.code).trim(), attrs = String(r.attrs).trim();
+                B.set('Inventory', code, {
+                    Code: code, Product_Name: parent + ' — ' + attrs, Category: d.category || 'صنف عام', Cost_Price: num(r.cost), Selling_Price: num(r.price),
+                    Wholesale_Price: num(r.wholesale), Stock: 0, Min_Stock: num(d.minStock), Parent: parent, Attrs: attrs, Created: B.t
+                }, false);
+            });
+            return { count: rows.length };
+        },
+
+        // ---------------- promotions & coupons
+        savePromotion(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const name = String(d.Name || '').trim();
+            if (!name) return fail('اسم العرض مطلوب');
+            const type = Pricing.PROMO_TYPES[d.Type] ? d.Type : '';
+            if (!type) return fail('اختر نوع العرض');
+            if (type === 'pct' && !(num(d.Pct) > 0 && num(d.Pct) <= 100)) return fail('نسبة الخصم من 1 إلى 100');
+            if (type === 'bxgy' && !(num(d.Min_Qty) >= 1 && num(d.Free_Qty) >= 1)) return fail('حدد كمية الشراء والكمية المخفضة');
+            if (type === 'bxgy' && !(num(d.Pct) > 0 && num(d.Pct) <= 100)) return fail('نسبة الخصم على الكمية المخفضة من 1 إلى 100 (100 = مجاناً)');
+            if (type === 'order' && !(num(d.Pct) > 0 || num(d.Amount) > 0)) return fail('حدد نسبة أو مبلغ الخصم');
+            if (d.Start && d.End && String(d.End) < String(d.Start)) return fail('تاريخ النهاية قبل البداية');
+            const id = d.ID || newId('PRM');
+            B.set('Promotions', id, {
+                ID: id, Name: name, Type: type, Code: type === 'order' ? '' : String(d.Code || '').trim(), Category: type === 'order' ? '' : String(d.Category || ''),
+                Min_Qty: num(d.Min_Qty), Free_Qty: num(d.Free_Qty), Pct: num(d.Pct), Amount: num(d.Amount), Min_Total: num(d.Min_Total),
+                Start: String(d.Start || '').slice(0, 10), End: String(d.End || '').slice(0, 10), Active: !(d.Active === false || d.Active === 'false'), Updated: B.t
+            });
+            return { id };
+        },
+        saveCoupon(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const code = String(d.Code || '').trim().toUpperCase();
+            if (!/^[A-Z0-9_-]{3,24}$/.test(code)) return fail('الكود من 3 إلى 24 حرفاً لاتينياً أو رقماً');
+            const ex = byKey('Coupons', 'Code', code);
+            if (ex && d.isNew) return fail('الكود مستخدم من قبل');
+            const type = d.Type === 'pct' ? 'pct' : 'amount', value = num(d.Value);
+            if (value <= 0 || (type === 'pct' && value > 100)) return fail('قيمة الخصم غير صحيحة');
+            const rec = { Code: code, Type: type, Value: value, Max_Disc: num(d.Max_Disc), Min_Total: num(d.Min_Total), Max_Uses: Math.max(0, Math.floor(num(d.Max_Uses))), Expiry: String(d.Expiry || '').slice(0, 10), Active: !(d.Active === false || d.Active === 'false'), Note: String(d.Note || '') };
+            if (!ex) Object.assign(rec, { Used: 0, Created: B.t });
+            B.set('Coupons', code, rec);
+            return { code };
+        },
+        adjustPoints(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const name = String(d.customer || '').trim();
+            const pts = Math.round(num(d.points));
+            if (!name || name === 'عميل نقدي') return fail('حدد العميل');
+            if (!pts) return fail('أدخل عدد النقاط (موجب للإضافة وسالب للخصم)');
+            B.add('Loyalty', B.stamp({ ID: newId('LP'), Date: B.t, Customer: name, Points: pts, Type: 'adjust', Ref: '', Note: String(d.note || 'تسوية يدوية') }));
+            return {};
+        },
+
+        // ---------------- installment file: customer & guarantor, documents, late fees, reminders
+        updateContractInfo(d, B) {
+            const ct = byKey('Installments', 'ID', d.id);
+            if (!ct) return fail('العقد غير موجود');
+            const f = k => String(d[k] === undefined ? '' : d[k]).trim();
+            B.set('Installments', ct.ID, { Phone: f('Phone'), National_ID: f('National_ID'), Address: f('Address'), Job: f('Job'), Guarantor_Name: f('Guarantor_Name'), Guarantor_Phone: f('Guarantor_Phone'), Guarantor_ID: f('Guarantor_ID'), Guarantor_Address: f('Guarantor_Address'), Notes: f('Notes') });
+            return {};
+        },
+        addAttachment(d, B) {
+            const ref = String(d.refId || '').trim();
+            if (!ref) return fail('المستند غير محدد');
+            const data = String(d.data || '');
+            if (!/^data:image\/(jpeg|png|webp);base64,/.test(data)) return fail('المرفق يجب أن يكون صورة');
+            if (data.length > 900000) return fail('الصورة كبيرة جداً بعد الضغط');
+            const id = newId('ATT');
+            B.set('Attachments', id, B.stamp({ ID: id, Date: B.t, Ref_Type: String(d.refType || ''), Ref_ID: ref, Name: String(d.name || 'صورة').slice(0, 80), Data: data }), false);
+            return { id };
+        },
+        applyLateFees(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const fee = num(fopt('inst_plus', 'late_fee', 0)), pct = fopt('inst_plus', 'late_type', 'fixed') === 'pct', grace = Math.max(0, num(fopt('inst_plus', 'grace_days', 3)));
+            if (fee <= 0) return fail('حدد قيمة غرامة التأخير من إعدادات الخاصية');
+            const today = todayKey(), ids = d.ids ? list(d.ids).map(String) : null;
+            let count = 0, total = 0;
+            cache.Installments.filter(ct => !ct.Voided && (!ids || ids.includes(String(ct.ID)))).forEach(ct => {
+                const sched = list(ct.Schedule);
+                let add = 0;
+                sched.forEach(s => {
+                    if (s.penalty || s.status === 'Paid' || s.feeApplied || !s.dueDate) return;
+                    if (addDays(s.dueDate, grace) >= today) return;
+                    const f = round2(pct ? (num(s.amount) - num(s.paidAmount)) * fee / 100 : fee);
+                    if (f <= 0) return;
+                    s.feeApplied = today; add = round2(add + f);
+                });
+                if (!add) return;
+                sched.push({ dueDate: today, amount: add, status: 'Pending', penalty: true, auto: true });
+                B.set('Installments', ct.ID, { Schedule: JSON.stringify(sched), Total: FV.increment(add) });
+                count++; total = round2(total + add);
+            });
+            if (!count) return fail('لا توجد أقساط متأخرة تستحق غرامة');
+            return { count, total };
+        },
+        markReminded(d, B) {
+            const ct = byKey('Installments', 'ID', d.id);
+            if (!ct) return fail('العقد غير موجود');
+            B.set('Installments', ct.ID, { Last_Reminder: B.t, Reminders: FV.increment(1) });
+            return {};
+        },
+
+        // ---------------- banks & cheques
+        saveBankAccount(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const name = String(d.Name || '').trim();
+            if (!name) return fail('اسم الحساب البنكي مطلوب');
+            const ex = byKey('BankAccounts', 'Name', name);
+            if (d.isNew && ex) return fail('يوجد حساب بنكي بنفس الاسم');
+            const rec = { Name: name, Bank: String(d.Bank || ''), Number: String(d.Number || ''), IBAN: String(d.IBAN || ''), Active: !(d.Active === false || d.Active === 'false'), Notes: String(d.Notes || '') };
+            if (!ex) Object.assign(rec, { Opening: round2(d.Opening), Created: B.t });
+            B.set('BankAccounts', name, rec);
+            return {};
+        },
+        bankTransaction(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const bank = byKey('BankAccounts', 'Name', d.bank);
+            if (!bank) return fail('اختر الحساب البنكي');
+            const type = BANK_TYPES[d.type] && !['cheque_in', 'cheque_out', 'asset'].includes(d.type) ? d.type : '';
+            if (!type) return fail('نوع الحركة غير معروف');
+            const amount = round2(d.amount);
+            if (amount <= 0) return fail('أدخل المبلغ');
+            const date = String(d.date || todayKey()).slice(0, 10);
+            const lk = lockedFail(date); if (lk) return lk;
+            const incoming = ['deposit', 'interest', 'owner_in', 'customer'].includes(type);
+            if (!incoming && amount > bankBalance(bank.Name) + 0.001 && !d.force) return Object.assign(fail('رصيد الحساب البنكي ' + bankBalance(bank.Name) + ' لا يكفي'), { balance: true });
+            const id = newId('BT');
+            const rec = { ID: id, Date: date === todayKey() ? B.t : date + 'T12:00:00', Bank: bank.Name, Type: type, Amount: amount, Note: String(d.note || ''), Reconciled: false, Method: '', Wallet_Name: '' };
+            const method = d.method === 'Wallet' ? 'Wallet' : 'Cash';
+            if (type === 'deposit' || type === 'withdraw') {
+                const bad = type === 'deposit' ? payOut(B, method, d.walletName, amount, 'إيداع بالبنك ' + bank.Name, 'bank') : payIn(B, method, d.walletName, amount, 'سحب من البنك ' + bank.Name, 'bank');
+                if (bad) return bad;
+                rec.Method = method; rec.Wallet_Name = method === 'Wallet' ? String(d.walletName) : '';
+            }
+            if (type === 'supplier') {
+                const s = byKey('Suppliers', 'ID', d.supplierId);
+                if (!s) return fail('حدد المورد');
+                B.inc('Suppliers', s.ID, 'Balance', -amount);
+                Object.assign(rec, { Supplier_ID: s.ID, Supplier_Name: s.Name });
+            }
+            if (type === 'customer') {
+                const name = String(d.customer || '').trim();
+                if (!name || name === 'عميل نقدي') return fail('حدد العميل');
+                rec.Customer = name;
+                // staff devices do not download bank movements: keep the customer's own total of bank receipts
+                B.inc('Customers', name, 'Bank_Paid', amount, { Name: name });
+            }
+            B.set('BankTx', id, B.stamp(rec), false);
+            return { id };
+        },
+        reconcileBank(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const bank = byKey('BankAccounts', 'Name', d.bank);
+            if (!bank) return fail('اختر الحساب البنكي');
+            const mark = new Set(list(d.ids).map(String));
+            cache.BankTx.filter(t => t.Bank === bank.Name).forEach(t => {
+                const on = mark.has(String(t.ID));
+                if (on !== !!t.Reconciled) B.set('BankTx', t.ID, { Reconciled: on, Recon_Date: on ? B.t : '' });
+            });
+            B.set('BankAccounts', bank.Name, { Last_Statement: round2(d.statement), Last_Statement_Date: String(d.date || todayKey()).slice(0, 10), Last_Recon: B.t, Last_Recon_By: B.ctx.user });
+            return {};
+        },
+        saveCheque(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const dir = d.dir === 'out' ? 'out' : 'in';
+            const amount = round2(d.amount);
+            if (amount <= 0) return fail('أدخل مبلغ الشيك');
+            const no = String(d.number || '').trim();
+            if (!no) return fail('رقم الشيك مطلوب');
+            const due = String(d.due || '').slice(0, 10);
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) return fail('تاريخ الاستحقاق مطلوب');
+            const id = newId('CHQ');
+            const rec = { ID: id, Date: B.t, Dir: dir, Number: no, Amount: amount, Due_Date: due, Drawee: String(d.drawee || '').trim(), Status: 'معلق', Note: String(d.note || '') };
+            if (dir === 'in') {
+                const name = String(d.customer || '').trim();
+                if (!name || name === 'عميل نقدي') return fail('حدد العميل');
+                rec.Customer = name;
+            } else {
+                const s = byKey('Suppliers', 'ID', d.supplierId);
+                if (!s) return fail('حدد المورد');
+                const bank = byKey('BankAccounts', 'Name', d.bank);
+                if (!bank) return fail('حدد الحساب البنكي المسحوب عليه الشيك');
+                Object.assign(rec, { Supplier_ID: s.ID, Supplier_Name: s.Name, Bank: bank.Name });
+            }
+            const dup = find('Cheques', x => x.Dir === dir && String(x.Number) === no && !['مرفوض', 'ملغي'].includes(x.Status) && (dir === 'out' ? x.Bank === rec.Bank : x.Drawee === rec.Drawee));
+            if (dup) return fail('الشيك رقم ' + no + ' مسجل من قبل');
+            if (dir === 'out') B.inc('Suppliers', rec.Supplier_ID, 'Balance', -amount);
+            B.set('Cheques', id, B.stamp(rec), false);
+            return { id };
+        },
+        setChequeStatus(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const q = byKey('Cheques', 'ID', d.id);
+            if (!q) return fail('الشيك غير موجود');
+            if (q.Status !== 'معلق') return fail('حالة الشيك «' + q.Status + '» ولا يمكن تغييرها');
+            if (d.status === 'محصل' || d.status === 'مصروف') {
+                const bankName = q.Dir === 'in' ? d.bank : q.Bank;
+                const bank = byKey('BankAccounts', 'Name', bankName);
+                if (!bank) return fail('اختر الحساب البنكي');
+                const tid = newId('BT');
+                B.set('BankTx', tid, B.stamp({ ID: tid, Date: B.t, Bank: bank.Name, Type: q.Dir === 'in' ? 'cheque_in' : 'cheque_out', Amount: num(q.Amount), Note: (q.Dir === 'in' ? 'تحصيل شيك ' : 'صرف شيك ') + q.Number + ' — ' + (q.Customer || q.Supplier_Name || ''), Ref: q.ID, Reconciled: false }), false);
+                B.set('Cheques', q.ID, { Status: q.Dir === 'in' ? 'محصل' : 'مصروف', Status_Date: B.t, Deposit_Bank: bank.Name });
+            } else if (d.status === 'مرفوض' || d.status === 'ملغي') {
+                if (q.Dir === 'out') B.inc('Suppliers', q.Supplier_ID, 'Balance', num(q.Amount));
+                B.set('Cheques', q.ID, { Status: d.status, Status_Date: B.t, Status_Note: String(d.note || '') });
+            } else return fail('حالة غير معروفة');
+            return {};
+        },
+
+        // ---------------- fiscal year closing
+        closeYear(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const year = String(d.year || '');
+            if (!/^\d{4}$/.test(year)) return fail('حدد السنة');
+            if (year >= todayKey().slice(0, 4)) return fail('لا يمكن إقفال سنة لم تنتهِ بعد');
+            if (find('JournalEntries', j => String(j.Closing) === year && !j.Reversed && !j.Reversal_Of)) return fail('تم إقفال سنة ' + year + ' من قبل');
+            const end = year + '-12-31';
+            if (lockDate() && lockDate() >= end) return fail('الفترة مقفلة حتى ' + lockDate() + ': افتح القفل قبل الإقفال');
+            const lines = list(d.lines).map(l => ({ account: String(l.account), debit: round2(l.debit), credit: round2(l.credit), note: '' })).filter(l => l.debit || l.credit);
+            if (!lines.length) return fail('لا توجد أرصدة إيرادات ومصروفات لإقفالها');
+            for (const l of lines) {
+                const a = accountOf(l.account);
+                const type = a ? (a.type || a.Type) : '';
+                if (!a) return fail('حساب غير معروف: ' + l.account);
+                if (!['income', 'expense'].includes(type) && l.account !== '3900') return fail('قيد الإقفال يخص الإيرادات والمصروفات والأرباح المرحلة فقط');
+                if (l.debit < 0 || l.credit < 0) return fail('مبالغ القيد لا تكون سالبة');
+            }
+            const dr = round2(lines.reduce((t, l) => t + l.debit, 0)), cr = round2(lines.reduce((t, l) => t + l.credit, 0));
+            if (Math.abs(dr - cr) > 0.009) return fail('قيد الإقفال غير متوازن');
+            const id = newId('JE');
+            B.set('JournalEntries', id, B.stamp({ ID: id, Date: end + 'T23:59:00', Label: 'قيد إقفال السنة المالية ' + year, Ref: 'CLOSE-' + year, Lines_JSON: JSON.stringify(lines), Total: dr, Closing: year }), false);
+            if (d.lock !== false) B.set('Config', 'lock_date', { Key: 'lock_date', Value: end }, false);
+            return { id };
+        },
+        reopenYear(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const year = String(d.year || '');
+            const je = find('JournalEntries', j => String(j.Closing) === year && !j.Reversed && !j.Reversal_Of);
+            if (!je) return fail('لا يوجد قيد إقفال قائم لسنة ' + year);
+            if (find('JournalEntries', j => j.Closing && String(j.Closing) > year && !j.Reversed && !j.Reversal_Of)) return fail('ألغِ إقفال السنوات التالية أولاً');
+            const lines = list(je.Lines_JSON).map(l => ({ account: l.account, debit: num(l.credit), credit: num(l.debit), note: '' }));
+            const id = newId('JE');
+            B.set('JournalEntries', id, B.stamp({ ID: id, Date: year + '-12-31T23:59:30', Label: 'إلغاء إقفال السنة المالية ' + year, Ref: 'REOPEN-' + year, Lines_JSON: JSON.stringify(lines), Total: num(je.Total), Closing: year, Reversal_Of: je.ID }), false);
+            B.set('JournalEntries', je.ID, { Reversed: true, Reversed_By: B.ctx.user, Reversed_At: B.t });
+            const prev = find('JournalEntries', j => String(j.Closing) === String(Number(year) - 1) && !j.Reversed && !j.Reversal_Of);
+            if (lockDate() >= year + '-12-31') B.set('Config', 'lock_date', { Key: 'lock_date', Value: prev ? (Number(year) - 1) + '-12-31' : '' }, false);
+            return { id };
+        },
+
+        // ---------------- fixed assets
+        saveAsset(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const name = String(d.Name || '').trim();
+            if (!name) return fail('اسم الأصل مطلوب');
+            const cost = round2(d.Cost), salvage = round2(d.Salvage), life = Math.round(num(d.Life_Months));
+            if (cost <= 0) return fail('أدخل تكلفة الأصل');
+            if (salvage < 0 || salvage >= cost) return fail('قيمة الخردة يجب أن تكون أقل من التكلفة');
+            if (life < 1 || life > 600) return fail('العمر الإنتاجي بالشهور من 1 إلى 600');
+            const date = String(d.Date || todayKey()).slice(0, 10);
+            const lk = lockedFail(date); if (lk) return lk;
+            const method = ['Cash', 'Wallet', 'Bank', 'Credit', 'Owner'].includes(d.Pay_Method) ? d.Pay_Method : 'Cash';
+            const id = newId('FA');
+            const rec = { ID: id, Name: name, Category: String(d.Category || ''), Date: date + 'T12:00:00', Cost: cost, Salvage: salvage, Life_Months: life, Pay_Method: method, Wallet_Name: method === 'Wallet' ? String(d.Wallet_Name || '') : '', Bank: method === 'Bank' ? String(d.Bank || '') : '', Status: 'active', Notes: String(d.Notes || '') };
+            if (method === 'Cash' || method === 'Wallet') { const bad = payOut(B, method, d.Wallet_Name, cost, 'شراء أصل: ' + name, 'asset'); if (bad) return bad; }
+            if (method === 'Bank') {
+                const bank = byKey('BankAccounts', 'Name', d.Bank);
+                if (!bank) return fail('اختر الحساب البنكي');
+                const tid = newId('BT');
+                B.set('BankTx', tid, B.stamp({ ID: tid, Date: rec.Date, Bank: bank.Name, Type: 'asset', Amount: cost, Note: 'شراء أصل: ' + name, Ref: id, Reconciled: false }), false);
+            }
+            B.set('Assets', id, B.stamp(rec), false);
+            return { id };
+        },
+        disposeAsset(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const a = byKey('Assets', 'ID', d.id);
+            if (!a) return fail('الأصل غير موجود');
+            if (a.Status === 'disposed') return fail('تم استبعاد الأصل من قبل');
+            const amount = round2(d.amount);
+            if (amount < 0) return fail('مبلغ البيع غير صحيح');
+            const date = String(d.date || todayKey()).slice(0, 10);
+            if (date < String(a.Date).slice(0, 10)) return fail('تاريخ الاستبعاد قبل تاريخ الشراء');
+            const lk = lockedFail(date); if (lk) return lk;
+            const method = d.method === 'Wallet' ? 'Wallet' : 'Cash';
+            if (amount > 0) { const bad = payIn(B, method, d.walletName, amount, 'بيع أصل: ' + a.Name, 'asset'); if (bad) return bad; }
+            B.set('Assets', a.ID, { Status: 'disposed', Disposed_Date: date + 'T12:00:00', Disposal_Amount: amount, Disposal_Method: method, Disposal_Wallet: method === 'Wallet' ? String(d.walletName || '') : '', Disposal_Note: String(d.note || '') });
+            return {};
+        },
+
+        // ---------------- public online catalog (names, prices and availability only)
+        publishCatalog(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const items = list(d.items).slice(0, 6000).map(i => ({ n: String(i.n || '').slice(0, 120), p: round2(i.p), c: String(i.c || '').slice(0, 60), a: !!i.a, g: String(i.g || '').slice(0, 80) })).filter(i => i.n);
+            const per = 1200, pages = Math.max(1, Math.ceil(items.length / per));
+            for (let k = 0; k < pages; k++) B.set('Catalog', 'p' + k, { Page: k, Items: items.slice(k * per, (k + 1) * per) }, false);
+            B.set('Catalog', 'main', { Shop: String(cfgValue('shop_name') || '2M'), Phone: String(d.phone || ''), Note: String(d.note || '').slice(0, 300), Updated: B.t, Pages: pages, Count: items.length }, false);
+            B.noAudit = true;
+            B.audit('publishCatalog', { count: items.length, pages });
+            return { count: items.length, pages };
+        },
+
         // ---------------- users (admin)
         async addUser(d, B, c) {
             const deny = isAdminOnly(c); if (deny) return deny;
@@ -1006,14 +1776,13 @@
             if (!username) return fail('اسم المستخدم مطلوب');
             if (String(d.password || '').length < 6) return fail('كلمة المرور 6 أحرف على الأقل');
             if (find('Users', u => String(u.Username_Key || u.Username || '').toLowerCase() === username.toLowerCase())) return fail('اسم المستخدم مسجل بالفعل');
-            const sec = firebase.apps.find(a => a.name === 'user-admin') || firebase.initializeApp(window.FIREBASE_CONFIG, 'user-admin');
-            const sa = sec.auth();
-            if (emulator && !sa.__emu) { sa.useEmulator('http://' + emulator + ':9099', { disableWarnings: true }); sa.__emu = true; }
-            await sa.setPersistence(firebase.auth.Auth.Persistence.NONE);
+            const sa = await secondaryAuth('user-admin');
             const cred = await sa.createUserWithEmailAndPassword(emailFor(username), d.password);
             const uid = cred.user.uid;
             await sa.signOut();
-            B.set('Users', uid, { Username: username, Username_Key: username.toLowerCase(), Role: d.role === 'admin' ? 'admin' : 'worker', Store: d.store || MAIN_STORE, Active: true, Created: B.t }, false);
+            const urec = { Username: username, Username_Key: username.toLowerCase(), Role: d.role === 'admin' ? 'admin' : 'worker', Store: d.store || MAIN_STORE, Active: true, Created: B.t };
+            if (d.perms && typeof d.perms === 'object') urec.Perms = permsRec(d.perms);
+            B.set('Users', uid, urec, false);
             return { uid };
         },
         async updateUser(d, B, c) {
@@ -1026,7 +1795,9 @@
                 if (!self) return fail('لا يمكن تغيير كلمة مرور مستخدم آخر من هنا. يغيّرها المستخدم بنفسه من قائمته، أو أوقف الحساب وأنشئ حساباً جديداً');
                 await auth.currentUser.updatePassword(d.password);
             }
-            B.set('Users', u._id, { Role: d.role === 'admin' ? 'admin' : 'worker', Store: d.store || MAIN_STORE, Active: d.active !== false });
+            const urec = { Role: d.role === 'admin' ? 'admin' : 'worker', Store: d.store || MAIN_STORE, Active: d.active !== false };
+            if (d.perms && typeof d.perms === 'object') urec.Perms = permsRec(d.perms);
+            B.set('Users', u._id, urec);
             return {};
         },
         async changePassword(d) {
@@ -1042,7 +1813,8 @@
 
     /** Run a business operation. ctx: { user, store, uid, isAdmin }. */
     // ------------------------------------------------------------------ sequential numbering
-    const NUMBER_AFTER = { processSale: { table: 'Sales', res: 'invoiceId' }, processReturn: { table: 'Returns', res: 'id' }, savePurchaseInvoice: { table: 'Purchases', res: 'id' }, returnPurchase: { table: 'PurchaseReturns', res: 'id' }, saveJournalEntry: { table: 'JournalEntries', res: 'id' }, reverseJournalEntry: { table: 'JournalEntries', res: 'id' }, receiveCustomerPayment: { table: 'CustPayments', res: 'id' } };
+    const NUMBER_AFTER = { processSale: { table: 'Sales', res: 'invoiceId' }, processReturn: { table: 'Returns', res: 'id' }, savePurchaseInvoice: { table: 'Purchases', res: 'id' }, returnPurchase: { table: 'PurchaseReturns', res: 'id' }, saveJournalEntry: { table: 'JournalEntries', res: 'id' }, reverseJournalEntry: { table: 'JournalEntries', res: 'id' }, receiveCustomerPayment: { table: 'CustPayments', res: 'id' },
+        savePO: { table: 'PurchaseOrders', res: 'id' }, receivePO: { table: 'Purchases', res: 'purchaseId' }, closeYear: { table: 'JournalEntries', res: 'id' }, reopenYear: { table: 'JournalEntries', res: 'id' } };
     /** Give a document the next number of its series (transaction: gap-free, safe across devices). */
     async function assignNumber(table, id) {
         const cfg = NUMBERED[table];
@@ -1083,12 +1855,15 @@
         if (!fn) return fail('عملية غير معروفة: ' + action);
         if (!auth.currentUser) return fail('انتهت الجلسة، سجّل الدخول مرة أخرى');
         if (LEDGER_ACTIONS.includes(action)) { const lk = lockedFail(); if (lk) return lk; }
+        const feat = FEATURE_OF[action];
+        if (feat && !featOn(feat)) return fail('خاصية «' + (FEATURE_NAMES[feat] || feat) + '» غير مفعلة (الإعدادات › الخصائص)');
+        if (PERM_OF[action]) { const deny = denyPerm(ctx, PERM_OF[action]); if (deny) return deny; }
         try {
             const B = new Batch(ctx);
             const res = (await fn(Object.assign({}, data), B, ctx)) || {};
             if (res.success === false) return res;
             let queued = false;
-            if (B.n) { B.audit(action, data); queued = await B.commit(); }
+            if (B.n) { if (!B.noAudit) B.audit(action, data); queued = await B.commit(); }
             const nb = NUMBER_AFTER[action];
             if (nb && !queued && res[nb.res]) { try { res.docNo = await assignNumber(nb.table, res[nb.res]); } catch (e) { /* numbered later */ } }
             return Object.assign(res, { success: true, queued });
@@ -1124,10 +1899,19 @@
         } catch (e) { return fail(errMsg(e)); }
     }
 
+    /** Pictures attached to a document (kept apart: they are loaded when the document is opened). */
+    async function listAttachments(refId) {
+        init();
+        try {
+            const snap = await db.collection('Attachments').where('Ref_ID', '==', String(refId)).get();
+            return snap.docs.map(d => Object.assign({ _id: d.id }, d.data())).sort((a, b) => String(a.Date).localeCompare(String(b.Date)));
+        } catch (e) { return []; }
+    }
+
     window.Server = {
-        MAIN_STORE, TABLES,
+        MAIN_STORE, TABLES, PERM_DEFAULTS, BANK_TYPES,
         init, onAuth, login, logout, currentSession, needsSetup, setupAdmin,
-        startSync, stopSync, call, exportData, restoreData, errMsg, emailFor,
+        startSync, stopSync, call, exportData, restoreData, errMsg, emailFor, listAttachments,
         onLateError: null,
         get ready() { return !!app; }
     };

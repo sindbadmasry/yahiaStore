@@ -7,18 +7,19 @@
    ===================================================================== */
 window.APPS = [
     { id: 'dashboard', name: 'لوحة المعلومات', icon: 'fa-chart-line', color: '#017E84', menus: [{ action: 'dashboard.main', label: 'نظرة عامة' }] },
-    { id: 'pos', name: 'نقطة البيع', icon: 'fa-cash-register', color: '#E46F78', menus: [] },
-    { id: 'sales', name: 'المبيعات', icon: 'fa-file-invoice-dollar', color: '#F1A33F', menus: [{ action: 'sales.orders', label: 'الفواتير' }, { action: 'sales.returns', label: 'المرتجعات' }, { action: 'sales.voided', label: 'الملغاة', admin: true }, { action: 'sales.lines', label: 'تحليل المبيعات' }, { action: 'sales.reporting', label: 'التقارير', admin: true }] },
-    { id: 'inventory', name: 'المخزون', icon: 'fa-boxes-stacked', color: '#7C6CBF', admin: true, menus: [{ action: 'inventory.products', label: 'المنتجات' }, { action: 'inventory.reorder', label: 'إعادة الطلب' }, { action: 'inventory.counts', label: 'الجرد' }, { action: 'inventory.serials', label: 'السيريال والضمان' }, { action: 'inventory.transfers', label: 'تحويلات الفروع' }, { action: 'inventory.valuation', label: 'تقييم المخزون' }, { action: 'inventory.reporting', label: 'التقارير', admin: true }] },
-    { id: 'shortages', name: 'النواقص', icon: 'fa-clipboard-list', color: '#C2410C', menus: [{ action: 'shortages.requests', label: 'طلبات العملاء' }, { action: 'shortages.items', label: 'أصناف ناقصة' }, { action: 'shortages.reporting', label: 'التقارير', admin: true }] },
-    { id: 'maintenance', name: 'الصيانة', icon: 'fa-screwdriver-wrench', color: '#3E87C4', menus: [{ action: 'maintenance.requests', label: 'طلبات الصيانة' }, { action: 'maintenance.reporting', label: 'التقارير', admin: true }] },
-    { id: 'customers', name: 'العملاء', icon: 'fa-address-book', color: '#E26B6B', admin: true, menus: [{ action: 'customers.list', label: 'العملاء' }, { action: 'customers.reporting', label: 'التقارير', admin: true }] },
-    { id: 'installments', name: 'الأقساط', icon: 'fa-hand-holding-dollar', color: '#1AA39A', admin: true, menus: [{ action: 'installments.due', label: 'الاستحقاقات' }, { action: 'installments.contracts', label: 'العقود' }, { action: 'installments.reporting', label: 'التقارير', admin: true }] },
-    { id: 'purchases', name: 'المشتريات', icon: 'fa-truck-fast', color: '#E8913A', admin: true, menus: [{ action: 'purchases.invoices', label: 'فواتير المشتريات' }, { action: 'purchases.returns', label: 'المرتجعات' }, { action: 'purchases.suppliers', label: 'الموردون' }, { action: 'purchases.reporting', label: 'التقارير', admin: true }] },
-    { id: 'wallets', name: 'المحافظ', icon: 'fa-wallet', color: '#2D9C5A', menus: [{ action: 'wallets.quick', label: 'عملية سريعة' }, { action: 'wallets.list', label: 'المحافظ' }, { action: 'wallets.transactions', label: 'الحركات' }, { action: 'wallets.report', label: 'التقارير' }] },
-    { id: 'accounting', name: 'المحاسبة', icon: 'fa-scale-balanced', color: '#5A6ACF', admin: true, menus: [{ action: 'accounting.overview', label: 'الخزينة' }, { action: 'accounting.moves', label: 'القيود' }, { action: 'accounting.reports', label: 'التقارير المالية' }, { action: 'accounting.aging', label: 'أعمار الديون' }, { action: 'accounting.chart', label: 'دليل الحسابات' }, { action: 'accounting.journal', label: 'حركة النقدية' }, { action: 'accounting.expenses', label: 'المصروفات' }, { action: 'accounting.shifts', label: 'الورديات' }, { action: 'accounting.reporting', label: 'التقارير', admin: true }] },
+    { id: 'pos', name: 'نقطة البيع', icon: 'fa-cash-register', color: '#E46F78', need: 'sell', menus: [] },
+    { id: 'sales', name: 'المبيعات', icon: 'fa-file-invoice-dollar', color: '#F1A33F', menus: [{ action: 'sales.orders', label: 'الفواتير' }, { action: 'sales.returns', label: 'المرتجعات' }, { action: 'sales.voided', label: 'الملغاة', admin: true }, { action: 'sales.promotions', label: 'العروض', admin: true, feature: 'promotions' }, { action: 'sales.coupons', label: 'الكوبونات', admin: true, feature: 'coupons' }, { action: 'sales.lines', label: 'تحليل المبيعات' }, { action: 'sales.reporting', label: 'التقارير', admin: true }] },
+    { id: 'inventory', name: 'المخزون', icon: 'fa-boxes-stacked', color: '#7C6CBF', admin: true, perm: 'view_stock', menus: [{ action: 'inventory.products', label: 'المنتجات', worker: true }, { action: 'inventory.reorder', label: 'إعادة الطلب' }, { action: 'inventory.counts', label: 'الجرد' }, { action: 'inventory.serials', label: 'السيريال والضمان' }, { action: 'inventory.transfers', label: 'تحويلات الفروع' }, { action: 'inventory.valuation', label: 'تقييم المخزون' }, { action: 'inventory.reporting', label: 'التقارير', admin: true }] },
+    { id: 'shortages', name: 'النواقص', icon: 'fa-clipboard-list', color: '#C2410C', feature: 'app_shortages', need: 'shortages', menus: [{ action: 'shortages.requests', label: 'طلبات العملاء' }, { action: 'shortages.items', label: 'أصناف ناقصة' }, { action: 'shortages.reporting', label: 'التقارير', admin: true }] },
+    { id: 'maintenance', name: 'الصيانة', icon: 'fa-screwdriver-wrench', color: '#3E87C4', feature: 'app_maintenance', need: ['maintenance', 'maint_collect'], menus: [{ action: 'maintenance.requests', label: 'طلبات الصيانة' }, { action: 'maintenance.reporting', label: 'التقارير', admin: true }] },
+    { id: 'customers', name: 'العملاء', icon: 'fa-address-book', color: '#E26B6B', admin: true, perm: 'view_customers', menus: [{ action: 'customers.list', label: 'العملاء', worker: true }, { action: 'customers.loyalty', label: 'نقاط الولاء', feature: 'loyalty', worker: true }, { action: 'customers.reporting', label: 'التقارير', admin: true }] },
+    { id: 'installments', name: 'الأقساط', icon: 'fa-hand-holding-dollar', color: '#1AA39A', admin: true, feature: 'app_installments', perm: 'view_customers', menus: [{ action: 'installments.due', label: 'الاستحقاقات', worker: true }, { action: 'installments.contracts', label: 'العقود', worker: true }, { action: 'installments.reminders', label: 'التذكيرات والغرامات', feature: 'inst_plus' }, { action: 'installments.reporting', label: 'التقارير', admin: true }] },
+    { id: 'purchases', name: 'المشتريات', icon: 'fa-truck-fast', color: '#E8913A', admin: true, menus: [{ action: 'purchases.orders', label: 'أوامر الشراء', feature: 'po' }, { action: 'purchases.invoices', label: 'فواتير المشتريات' }, { action: 'purchases.suggest', label: 'اقتراحات الشراء', feature: 'reorder' }, { action: 'purchases.returns', label: 'المرتجعات' }, { action: 'purchases.suppliers', label: 'الموردون' }, { action: 'purchases.reporting', label: 'التقارير', admin: true }] },
+    { id: 'wallets', name: 'المحافظ', icon: 'fa-wallet', color: '#2D9C5A', feature: 'app_wallets', need: 'wallets', menus: [{ action: 'wallets.quick', label: 'عملية سريعة' }, { action: 'wallets.list', label: 'المحافظ' }, { action: 'wallets.transactions', label: 'الحركات' }, { action: 'wallets.report', label: 'التقارير' }] },
+    { id: 'hr', name: 'الموظفون', icon: 'fa-id-card', color: '#0E7490', admin: true, feature: 'hr', menus: [{ action: 'hr.employees', label: 'الموظفون' }, { action: 'hr.attendance', label: 'الحضور والانصراف' }, { action: 'hr.tx', label: 'السلف والمكافآت' }, { action: 'hr.payroll', label: 'الرواتب' }] },
+    { id: 'accounting', name: 'المحاسبة', icon: 'fa-scale-balanced', color: '#5A6ACF', admin: true, menus: [{ action: 'accounting.overview', label: 'الخزينة' }, { action: 'accounting.moves', label: 'القيود' }, { action: 'accounting.reports', label: 'التقارير المالية' }, { action: 'accounting.aging', label: 'أعمار الديون' }, { action: 'accounting.banks', label: 'البنوك', feature: 'banks' }, { action: 'accounting.cheques', label: 'الشيكات', feature: 'banks' }, { action: 'accounting.assets', label: 'الأصول الثابتة', feature: 'assets' }, { action: 'accounting.budget', label: 'الموازنة', feature: 'budget' }, { action: 'accounting.chart', label: 'دليل الحسابات' }, { action: 'accounting.journal', label: 'حركة النقدية' }, { action: 'accounting.expenses', label: 'المصروفات' }, { action: 'accounting.shifts', label: 'الورديات' }, { action: 'accounting.close', label: 'إقفال السنة', feature: 'year_close' }, { action: 'accounting.reporting', label: 'التقارير', admin: true }] },
     { id: 'reports', name: 'التقارير', icon: 'fa-chart-pie', color: '#B5527F', admin: true, menus: [{ action: 'reports.center', label: 'كل التقارير' }, { action: 'reports.profit', label: 'الأرباح' }, { action: 'reports.products', label: 'تحليل المنتجات' }, { action: 'reports.sellers', label: 'البائعون والعمولات' }] },
-    { id: 'settings', name: 'الإعدادات', icon: 'fa-gear', color: '#6B7280', admin: true, menus: [{ action: 'settings.general', label: 'عام' }, { action: 'settings.users', label: 'المستخدمون' }, { action: 'settings.audit', label: 'سجل التدقيق' }] }
+    { id: 'settings', name: 'الإعدادات', icon: 'fa-gear', color: '#6B7280', admin: true, menus: [{ action: 'settings.general', label: 'عام' }, { action: 'settings.features', label: 'الخصائص' }, { action: 'settings.users', label: 'المستخدمون' }, { action: 'settings.audit', label: 'سجل التدقيق' }] }
 ];
 
 window.RegistryMixin = {
@@ -27,7 +28,7 @@ window.RegistryMixin = {
     appById(id) { return this.apps.find(a => a.id === id); },
     get visibleApps() {
         const q = U.norm(this.homeSearch.trim());
-        return this.apps.filter(a => (!a.admin || this.isAdmin) && (!q || U.norm(a.name).includes(q)));
+        return this.apps.filter(a => this.appAllowed(a) && (!q || U.norm(a.name).includes(q)));
     },
     appBadge(id) {
         switch (id) {
@@ -37,6 +38,8 @@ window.RegistryMixin = {
             case 'maintenance': return (this.data.Maintenance || []).filter(r => this.maintStageIndex(r) === 3).length;
             case 'pos': return this.cart.length;
             case 'wallets': return this.walletAlerts.length;
+            case 'purchases': return this.feat('po') ? (this.data.PurchaseOrders || []).filter(p => ['مؤكد', 'استلام جزئي'].includes(p.Status) && p.Expected_Date && p.Expected_Date < U.today()).length : 0;
+            case 'accounting': return this.feat('banks') ? this.chequesDue.length : 0;
             default: return 0;
         }
     },
@@ -198,7 +201,7 @@ window.RegistryMixin = {
                 ],
                 rowClass: r => U.num(r.Stock) <= 0 ? 'row-danger' : app.isShort(r) ? 'row-warning' : '',
                 kanban: {
-                    avatar: r => r.Product_Name,
+                    avatar: r => r.Product_Name, look: true,
                     title: r => r.Product_Name,
                     sub: r => (r.Code || '') + ' • ' + (r.Category || ''),
                     amount: r => U.money(r.Selling_Price),
@@ -827,7 +830,230 @@ window.RegistryMixin = {
                     { key: 'Details', label: 'التفاصيل', cls: 'o-audit-details', mobile: false }
                 ],
                 kanban: { avatar: r => r.User, title: r => app.auditLabel(r.Action), sub: r => (r.User || '') + ' • ' + U.datetime(r.Time), body: r => String(r.Details || '').slice(0, 140) }
-            }
+            },
+            // ============================================================= v9: optional modules (Settings › Features)
+            { id: 'settings.features', app: 'settings', title: 'الخصائص', template: 'features' },
+            {
+                id: 'sales.promotions', app: 'sales', title: 'العروض', views: ['list', 'kanban'],
+                records: () => app.data.Promotions || [],
+                searchFields: ['Name', 'Code', 'Category'],
+                defaultSort: { key: 'Start', dir: 'desc' },
+                filters: [{ id: 'live', label: 'سارية الآن', group: 'a', fn: r => Pricing.promoActive(r, U.today()) }, { id: 'off', label: 'منتهية أو موقوفة', group: 'a', fn: r => !Pricing.promoActive(r, U.today()) }],
+                groupBys: [{ id: 'type', label: 'النوع', fn: r => Pricing.PROMO_TYPES[r.Type] || r.Type || '' }, { id: 'state', label: 'الحالة', fn: r => app.promoBadge(r).text }],
+                columns: [
+                    { key: 'Name', label: 'العرض', cls: 'fw-semibold' },
+                    { key: 'rule', label: 'القاعدة', value: r => app.promoDesc(r) },
+                    { key: 'Start', label: 'من', type: 'date', mobile: false },
+                    { key: 'End', label: 'إلى', type: 'date', mobile: false },
+                    { key: 'uses', label: 'فواتير', type: 'number', value: r => app.promoUses(r).count, mobile: false },
+                    money('given', 'إجمالي الخصم', { value: r => app.promoUses(r).value }),
+                    { key: 'state', label: 'الحالة', type: 'badge', badge: r => app.promoBadge(r) }
+                ],
+                rowClass: r => Pricing.promoActive(r, U.today()) ? '' : 'row-muted',
+                kanban: { title: r => r.Name, sub: r => app.promoDesc(r), badge: r => app.promoBadge(r), amount: r => U.money(app.promoUses(r).value) },
+                open: r => app.openPromotion(r),
+                create: { label: 'عرض جديد', fn: () => app.openPromotion(null) }
+            },
+            {
+                id: 'sales.coupons', app: 'sales', title: 'كوبونات الخصم', views: ['list', 'kanban'],
+                records: () => app.data.Coupons || [],
+                searchFields: ['Code', 'Note'],
+                defaultSort: { key: 'Code', dir: 'asc' },
+                filters: [{ id: 'ok', label: 'صالحة', group: 'a', fn: r => !app.couponState(r).off }, { id: 'off', label: 'منتهية أو موقوفة', group: 'a', fn: r => app.couponState(r).off }],
+                columns: [
+                    { key: 'Code', label: 'الكود', cls: 'fw-semibold ltr' },
+                    { key: 'value', label: 'الخصم', value: r => r.Type === 'pct' ? U.num(r.Value) + '%' + (U.num(r.Max_Disc) ? ' (حتى ' + U.money(r.Max_Disc) + ')' : '') : U.money(r.Value) },
+                    money('Min_Total', 'لفاتورة من', { value: r => U.num(r.Min_Total), sum: false, mobile: false }),
+                    { key: 'Used', label: 'الاستخدام', value: r => U.int(r.Used) + (U.num(r.Max_Uses) ? ' / ' + U.int(r.Max_Uses) : '') },
+                    money('given', 'إجمالي الخصم', { value: r => app.couponTotal(r) }),
+                    { key: 'Expiry', label: 'ينتهي', type: 'date', mobile: false },
+                    { key: 'state', label: 'الحالة', type: 'badge', badge: r => app.couponState(r) }
+                ],
+                rowClass: r => app.couponState(r).off ? 'row-muted' : '',
+                kanban: { title: r => r.Code, sub: r => (r.Type === 'pct' ? U.num(r.Value) + '%' : U.money(r.Value)) + ' • استخدم ' + U.int(r.Used), badge: r => app.couponState(r), amount: r => U.money(app.couponTotal(r)) },
+                open: r => app.openCoupon(r),
+                create: { label: 'كوبون جديد', fn: () => app.openCoupon(null) }
+            },
+            {
+                id: 'customers.loyalty', app: 'customers', title: 'نقاط الولاء', views: ['list', 'kanban'],
+                records: () => app.loyaltyBoard,
+                searchFields: ['name'],
+                defaultSort: { key: 'points', dir: 'desc' },
+                filters: [{ id: 'redeemable', label: 'يمكنهم الاستبدال', group: 'r', fn: r => r.points > 0 && r.points >= U.num(app.fo('loyalty', 'min_redeem')) }],
+                groupBys: [{ id: 'tier', label: 'الفئة', fn: r => (r.tier && r.tier.name) || 'بدون فئة' }],
+                columns: [
+                    { key: 'name', label: 'العميل', cls: 'fw-semibold' },
+                    { key: 'tier', label: 'الفئة', type: 'badge', badge: r => r.tier ? { text: r.tier.name, cls: 'badge-warning' } : { text: '—', cls: 'badge-secondary' } },
+                    { key: 'points', label: 'الرصيد', type: 'number', sum: true },
+                    money('value', 'قيمة الرصيد'),
+                    { key: 'earned', label: 'المكتسب', type: 'number', mobile: false },
+                    { key: 'redeemed', label: 'المستبدل', type: 'number', mobile: false },
+                    { key: 'last', label: 'آخر حركة', type: 'date', mobile: false }
+                ],
+                kanban: { avatar: r => r.name, title: r => r.name, sub: r => ((r.tier && r.tier.name) ? r.tier.name + ' • ' : '') + 'آخر حركة ' + U.date(r.last), amount: r => U.int(r.points) + ' نقطة' },
+                open: r => { const c = app.customers.find(x => x.name === r.name); if (c) app.openCustomer(c); },
+                create: { label: 'تسوية نقاط', fn: () => app.adjustPointsDialog('') }
+            },
+            { id: 'installments.reminders', app: 'installments', title: 'التذكيرات والغرامات', template: 'instReminders' },
+            {
+                id: 'purchases.orders', app: 'purchases', title: 'أوامر الشراء', views: ['list', 'kanban'],
+                records: () => app.data.PurchaseOrders || [],
+                searchFields: ['Doc_No', 'ID', 'Supplier_Name', 'Note'],
+                dateField: 'Date',
+                defaultSort: { key: 'Date', dir: 'desc' },
+                filters: [
+                    { id: 'rfq', label: 'طلبات عروض أسعار', group: 's', fn: r => r.Status === 'مسودة' },
+                    { id: 'open', label: 'بانتظار الاستلام', group: 's', fn: r => ['مؤكد', 'استلام جزئي'].includes(r.Status) },
+                    { id: 'done', label: 'مستلمة', group: 's', fn: r => r.Status === 'مستلم' },
+                    { id: 'late', label: 'متأخرة عن موعدها', group: 'l', fn: r => app.poLate(r) }
+                ],
+                groupBys: [{ id: 'status', label: 'الحالة', fn: r => r.Status || 'مسودة' }, { id: 'supplier', label: 'المورد', fn: r => r.Supplier_Name || '' }, { id: 'month', label: 'الشهر', fn: r => U.toDayKey(r.Date).slice(0, 7), sortDesc: true }],
+                columns: [
+                    { key: 'ref', label: 'الرقم', value: r => r.Doc_No || r.ID, cls: 'fw-semibold' },
+                    { key: 'Date', label: 'التاريخ', type: 'date' },
+                    { key: 'Supplier_Name', label: 'المورد' },
+                    { key: 'Expected_Date', label: 'الاستلام المتوقع', type: 'date', mobile: false },
+                    money('Total', 'الإجمالي', { value: r => U.num(r.Total) }),
+                    { key: 'left', label: 'متبقي استلامه', type: 'number', value: r => app.poLeft(r), mobile: false },
+                    { key: 'Status', label: 'الحالة', type: 'badge', badge: r => app.poBadge(r) }
+                ],
+                rowClass: r => app.poLate(r) ? 'row-danger' : ['ملغي', 'مغلق'].includes(r.Status) ? 'row-muted' : '',
+                kanban: { avatar: r => r.Supplier_Name, title: r => r.Supplier_Name, sub: r => (r.Doc_No || r.ID) + ' • ' + U.date(r.Date), badge: r => app.poBadge(r), amount: r => U.money(r.Total), color: r => app.poLate(r) ? 'danger' : '' },
+                open: r => app.openPO(r),
+                create: { label: 'طلب عرض سعر', fn: () => app.newPO() }
+            },
+            {
+                id: 'purchases.suggest', app: 'purchases', title: 'اقتراحات الشراء', views: ['list'],
+                records: () => app.reorderSuggest,
+                searchFields: ['Product_Name', 'Code', 'supplierName', 'Category'],
+                defaultSort: { key: 'daysLeft', dir: 'asc' },
+                filters: [{ id: 'urgent', label: 'ينفد قبل وصول التوريد', group: 'u', fn: r => r.urgent }, { id: 'nosup', label: 'بدون مورد سابق', group: 's', fn: r => !r.supplierId }],
+                groupBys: [{ id: 'supplier', label: 'المورد', fn: r => r.supplierName || 'بدون مورد سابق' }, { id: 'category', label: 'التصنيف', fn: r => r.Category }],
+                columns: [
+                    { key: 'Code', label: 'الكود', cls: 'text-muted ltr', mobile: false },
+                    { key: 'Product_Name', label: 'المنتج', cls: 'fw-semibold' },
+                    { key: 'Stock', label: 'المتاح', type: 'number' },
+                    { key: 'rate', label: 'البيع / شهر', type: 'number', mobile: false },
+                    { key: 'daysLeft', label: 'يكفي (يوم)', value: r => r.daysLeft >= 999 ? '—' : U.int(r.daysLeft) },
+                    { key: 'onOrder', label: 'في أوامر مفتوحة', type: 'number', mobile: false },
+                    { key: 'suggest', label: 'الكمية المقترحة', type: 'number', sum: true },
+                    { key: 'supplierName', label: 'آخر مورد', mobile: false },
+                    money('cost', 'التكلفة المتوقعة', { value: r => r.suggest * r.cost })
+                ],
+                rowClass: r => r.urgent ? 'row-danger' : '',
+                open: r => app.suggestToPO(r),
+                create: { label: 'إنشاء أوامر الشراء', fn: () => app.createPOsFromSuggest(app.processed.all) }
+            },
+            {
+                id: 'hr.employees', app: 'hr', title: 'الموظفون', views: ['kanban', 'list'],
+                records: () => app.employees,
+                searchFields: ['Name', 'Job', 'Phone', 'Username'],
+                filters: [{ id: 'active', label: 'على رأس العمل', group: 'a', fn: r => r.Active !== false }, { id: 'left', label: 'تركوا العمل', group: 'a', fn: r => r.Active === false }],
+                groupBys: [{ id: 'job', label: 'الوظيفة', fn: r => r.Job || 'غير محدد' }],
+                columns: [
+                    { key: 'Name', label: 'الاسم', cls: 'fw-semibold' },
+                    { key: 'Job', label: 'الوظيفة' },
+                    { key: 'Phone', label: 'الهاتف', cls: 'ltr', mobile: false },
+                    { key: 'Username', label: 'المستخدم', mobile: false },
+                    money('Salary', 'الراتب', { value: r => U.num(r.Salary) }),
+                    money('adv', 'سلف قائمة', { value: r => Math.max(0, app.empAdvances(r.ID)) })
+                ],
+                rowClass: r => r.Active === false ? 'row-muted' : '',
+                kanban: { avatar: r => r.Name, title: r => r.Name, sub: r => (r.Job || 'موظف') + (r.Username ? ' • ' + r.Username : ''), amount: r => U.money(r.Salary), badge: r => r.Active === false ? { text: 'ترك العمل', cls: 'badge-secondary' } : app.empAdvances(r.ID) > 0 ? { text: 'سلفة ' + U.money(app.empAdvances(r.ID)), cls: 'badge-warning' } : null },
+                open: r => app.openEmployee(r),
+                create: { label: 'موظف جديد', fn: () => app.openEmployee(null) }
+            },
+            {
+                id: 'hr.attendance', app: 'hr', title: 'الحضور والانصراف', views: ['list', 'kanban'],
+                records: () => app.data.Attendance || [],
+                searchFields: ['User', 'Note', 'Store'],
+                dateField: 'Day',
+                defaultSort: { key: 'Day', dir: 'desc' },
+                filters: [{ id: 'today', label: 'اليوم', group: 'd', fn: r => r.Day === U.today() }, { id: 'late', label: 'تأخير', group: 's', fn: r => r.Status === 'late' }, { id: 'absent', label: 'غياب', group: 's', fn: r => r.Status === 'absent' }, { id: 'leave', label: 'إجازة', group: 's', fn: r => r.Status === 'leave' }],
+                groupBys: [{ id: 'user', label: 'الموظف', fn: r => r.User || '' }, { id: 'month', label: 'الشهر', fn: r => String(r.Day || '').slice(0, 7), sortDesc: true }, { id: 'day', label: 'اليوم', fn: r => r.Day, sortDesc: true }],
+                columns: [
+                    { key: 'Day', label: 'اليوم', type: 'date' },
+                    { key: 'User', label: 'الموظف', cls: 'fw-semibold' },
+                    { key: 'In', label: 'الحضور', value: r => r.In ? U.time(r.In) : '—' },
+                    { key: 'Out', label: 'الانصراف', value: r => r.Out ? U.time(r.Out) : (r.In && r.Day === U.today() ? 'في العمل' : '—') },
+                    { key: 'Hours', label: 'الساعات', type: 'number', sum: true },
+                    { key: 'Status', label: 'الحالة', type: 'badge', badge: r => app.attStatus(r) }
+                ],
+                kanban: { avatar: r => r.User, title: r => r.User, sub: r => U.date(r.Day) + ' • ' + (r.In ? U.time(r.In) : '—') + ' ← ' + (r.Out ? U.time(r.Out) : '—'), badge: r => app.attStatus(r), amount: r => U.num(r.Hours) ? U.num(r.Hours) + ' س' : '' },
+                open: r => app.editAttendance(r),
+                create: { label: 'تسجيل يدوي', fn: () => app.editAttendance(null) }
+            },
+            {
+                id: 'hr.tx', app: 'hr', title: 'السلف والمكافآت والخصومات', views: ['list', 'kanban'],
+                records: () => app.data.EmpTx || [],
+                searchFields: ['Emp_Name', 'Note', 'Month'],
+                dateField: 'Date',
+                defaultSort: { key: 'Date', dir: 'desc' },
+                filters: [{ id: 'advance', label: 'سلف', group: 't', fn: r => r.Type === 'advance' }, { id: 'bonus', label: 'مكافآت', group: 't', fn: r => r.Type === 'bonus' }, { id: 'deduction', label: 'خصومات', group: 't', fn: r => r.Type === 'deduction' }],
+                groupBys: [{ id: 'emp', label: 'الموظف', fn: r => r.Emp_Name || '' }, { id: 'type', label: 'النوع', fn: r => app.empTxBadge(r).text }, { id: 'month', label: 'شهر الراتب', fn: r => r.Month || '', sortDesc: true }],
+                columns: [
+                    { key: 'Date', label: 'التاريخ', type: 'date' },
+                    { key: 'Emp_Name', label: 'الموظف', cls: 'fw-semibold' },
+                    { key: 'Type', label: 'النوع', type: 'badge', badge: r => app.empTxBadge(r) },
+                    { key: 'Month', label: 'شهر الراتب', mobile: false },
+                    money('Amount', 'المبلغ', { value: r => U.num(r.Amount) }),
+                    { key: 'Note', label: 'البيان', mobile: false }
+                ],
+                kanban: { avatar: r => r.Emp_Name, title: r => r.Emp_Name, sub: r => U.date(r.Date) + (r.Note ? ' • ' + r.Note : ''), badge: r => app.empTxBadge(r), amount: r => U.money(r.Amount) },
+                create: { label: 'حركة جديدة', fn: () => app.openEmpTx('advance') }
+            },
+            { id: 'hr.payroll', app: 'hr', title: 'الرواتب', template: 'payroll' },
+            { id: 'accounting.banks', app: 'accounting', title: 'البنوك', template: 'banks' },
+            {
+                id: 'accounting.cheques', app: 'accounting', title: 'الشيكات', views: ['list', 'kanban'],
+                records: () => app.data.Cheques || [],
+                searchFields: ['Number', 'Customer', 'Supplier_Name', 'Drawee', 'Bank', 'Deposit_Bank'],
+                dateField: 'Due_Date',
+                defaultSort: { key: 'Due_Date', dir: 'asc' },
+                filters: [
+                    { id: 'in', label: 'واردة', group: 'd', fn: r => r.Dir === 'in' }, { id: 'out', label: 'صادرة', group: 'd', fn: r => r.Dir === 'out' },
+                    { id: 'pending', label: 'معلقة', group: 's', fn: r => r.Status === 'معلق' }, { id: 'week', label: 'تستحق خلال أسبوع', group: 'w', fn: r => r.Status === 'معلق' && r.Due_Date <= U.addDays(U.today(), 7) }
+                ],
+                groupBys: [{ id: 'status', label: 'الحالة', fn: r => r.Status }, { id: 'dir', label: 'النوع', fn: r => r.Dir === 'in' ? 'واردة' : 'صادرة' }, { id: 'month', label: 'شهر الاستحقاق', fn: r => String(r.Due_Date || '').slice(0, 7) }],
+                columns: [
+                    { key: 'Number', label: 'رقم الشيك', cls: 'fw-semibold ltr' },
+                    { key: 'Dir', label: 'النوع', type: 'badge', badge: r => r.Dir === 'in' ? { text: 'وارد', cls: 'badge-success' } : { text: 'صادر', cls: 'badge-warning' } },
+                    { key: 'party', label: 'الطرف', value: r => r.Customer || r.Supplier_Name || '' },
+                    { key: 'Due_Date', label: 'الاستحقاق', type: 'date' },
+                    money('Amount', 'المبلغ', { value: r => U.num(r.Amount) }),
+                    { key: 'bank', label: 'البنك', value: r => r.Dir === 'in' ? (r.Deposit_Bank || r.Drawee || '') : (r.Bank || ''), mobile: false },
+                    { key: 'Status', label: 'الحالة', type: 'badge', badge: r => app.chqBadge(r) }
+                ],
+                rowClass: r => r.Status === 'معلق' && r.Due_Date < U.today() ? 'row-danger' : r.Status === 'معلق' && r.Due_Date <= U.addDays(U.today(), 3) ? 'row-warning' : ['مرفوض', 'ملغي'].includes(r.Status) ? 'row-muted' : '',
+                kanban: { title: r => (r.Dir === 'in' ? 'وارد: ' : 'صادر: ') + (r.Customer || r.Supplier_Name || ''), sub: r => 'رقم ' + r.Number + ' • يستحق ' + U.date(r.Due_Date), badge: r => app.chqBadge(r), amount: r => U.money(r.Amount), color: r => r.Status === 'معلق' && r.Due_Date < U.today() ? 'danger' : '' },
+                open: r => app.openCheque(r.Dir, r),
+                create: { label: 'تسجيل شيك', fn: () => app.openCheque('in') }
+            },
+            {
+                id: 'accounting.assets', app: 'accounting', title: 'الأصول الثابتة', views: ['list', 'kanban'],
+                records: () => app.assetsList,
+                searchFields: ['Name', 'Category', 'ID'],
+                dateField: 'Date',
+                defaultSort: { key: 'Date', dir: 'desc' },
+                filters: [{ id: 'active', label: 'قيد الاستخدام', group: 's', fn: r => r.Status !== 'disposed' }, { id: 'disposed', label: 'مستبعدة', group: 's', fn: r => r.Status === 'disposed' }],
+                groupBys: [{ id: 'cat', label: 'الفئة', fn: r => r.Category || 'غير مصنف' }],
+                columns: [
+                    { key: 'Name', label: 'الأصل', cls: 'fw-semibold' },
+                    { key: 'Category', label: 'الفئة', mobile: false },
+                    { key: 'Date', label: 'تاريخ الشراء', type: 'date' },
+                    money('Cost', 'التكلفة', { value: r => U.num(r.Cost) }),
+                    money('monthly', 'الإهلاك الشهري', { mobile: false }),
+                    money('accumulated', 'مجمع الإهلاك'),
+                    money('book', 'القيمة الدفترية'),
+                    { key: 'state', label: 'الحالة', type: 'badge', badge: r => app.assetBadge(r) }
+                ],
+                rowClass: r => r.Status === 'disposed' ? 'row-muted' : '',
+                kanban: { title: r => r.Name, sub: r => (r.Category || 'أصل') + ' • ' + U.date(r.Date), badge: r => app.assetBadge(r), amount: r => U.money(r.book) },
+                open: r => app.openAsset(r),
+                create: { label: 'أصل جديد', fn: () => app.openAsset(null) }
+            },
+            { id: 'accounting.budget', app: 'accounting', title: 'الموازنة التقديرية', template: 'budget' },
+            { id: 'accounting.close', app: 'accounting', title: 'إقفال السنة المالية', template: 'yearClose' }
         ];
         const map = {};
         defs.forEach(d => {

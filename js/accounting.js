@@ -120,8 +120,39 @@ window.AccountingMixin = (function () {
                 const other = w.Service === 'adjust' ? '5210' : w.Service === 'opening' ? '3010' : '3020';
                 mv('W' + (w.ID || w._i), w.Date, 'المحافظ', w.Ref_No || w.ID || '', (w.Type || '') + ' — ' + (w.Wallet_Name || '') + (w.Notes ? ' (' + w.Notes + ')' : ''), [dr('1020', wd), dr('1010', cd), cr('4200', fee), cr(other, rest)]);
             });
-            // manual entries
-            (D.JournalEntries || []).forEach(j => mv('JE' + j.ID, j.Date, 'قيود يدوية', j.Doc_No || j.ID, j.Label || '', (U.parseJSON(j.Lines_JSON, []) || []).map(l => ({ a: String(l.account), d: U.num(l.debit), c: U.num(l.credit) })), { je: j }));
+            // HR: salary advances and paid payslips
+            (D.EmpTx || []).forEach(t => { if (t.Type === 'advance') mv('EA' + t.ID, t.Date, 'الرواتب', t.ID, 'سلفة — ' + (t.Emp_Name || ''), [dr('1400', U.num(t.Amount)), cr(pay(t.Method, t.Wallet_Name), U.num(t.Amount))]); });
+            (D.Payslips || []).forEach(p => mv('PS' + p.ID, p.Date, 'الرواتب', p.ID, 'راتب ' + (p.Month || '') + ' — ' + (p.Emp_Name || ''), [dr('5120', U.num(p.Gross)), cr('1400', U.num(p.Advances)), cr(pay(p.Method, p.Wallet_Name), U.num(p.Net))]));
+            // banks: opening balances and every bank movement (the bank book)
+            (D.BankAccounts || []).forEach(b => { if (U.num(b.Opening)) mv('BO' + b.Name, b.Created || U.today(), 'البنوك', b.Name, 'رصيد افتتاحي — ' + b.Name, [dr('1030', U.num(b.Opening)), cr('3010', U.num(b.Opening))]); });
+            (D.BankTx || []).forEach(t => {
+                const A = U.num(t.Amount);
+                const other = { deposit: pay(t.Method, t.Wallet_Name), withdraw: pay(t.Method, t.Wallet_Name), fee: '5180', interest: '4900', owner_in: '3020', owner_out: '3020', supplier: '2010', customer: '1100', cheque_in: '1050', cheque_out: '2050', asset: '1500' }[t.Type] || '3020';
+                const into = ['deposit', 'interest', 'owner_in', 'customer', 'cheque_in'].includes(t.Type);
+                mv('BT' + t.ID, t.Date, 'البنوك', t.ID, (this.bankTypeLabel(t.Type)) + ' — ' + (t.Bank || '') + (t.Note ? ' (' + t.Note + ')' : ''), into ? [dr('1030', A), cr(other, A)] : [dr(other, A), cr('1030', A)]);
+            });
+            // cheques: received ones settle the customer, issued ones the supplier; bounced / cancelled ones undo it
+            (D.Cheques || []).forEach(q => {
+                const A = U.num(q.Amount), inn = q.Dir === 'in';
+                mv('CQ' + q.ID, q.Date, 'الشيكات', q.Number, (inn ? 'شيك وارد من ' + (q.Customer || '') : 'شيك صادر إلى ' + (q.Supplier_Name || '')) + ' رقم ' + q.Number, inn ? [dr('1050', A), cr('1100', A)] : [dr('2010', A), cr('2050', A)]);
+                if (q.Status === 'مرفوض' || q.Status === 'ملغي') mv('CQB' + q.ID, q.Status_Date || q.Date, 'الشيكات', q.Number, (q.Status === 'مرفوض' ? 'رفض' : 'إلغاء') + ' شيك رقم ' + q.Number, inn ? [dr('1100', A), cr('1050', A)] : [dr('2050', A), cr('2010', A)]);
+            });
+            // fixed assets: purchase, monthly depreciation (derived), disposal
+            (D.Assets || []).forEach(a => {
+                const cost = U.num(a.Cost);
+                const src = { Cash: '1010', Wallet: '1020', Credit: '2900', Owner: '3020' }[a.Pay_Method];
+                if (src) mv('FA' + a.ID, a.Date, 'الأصول', a.ID, 'شراء أصل ثابت — ' + a.Name, [dr('1500', cost), cr(src, cost)]);
+                const sched = this.assetSchedule(a);
+                sched.rows.forEach(r => mv('DEP' + a.ID + '-' + r.month, r.date, 'الأصول', a.ID, 'إهلاك ' + a.Name + ' — ' + r.month, [dr('5300', r.amount), cr('1590', r.amount)]));
+                if (a.Status === 'disposed') {
+                    const P = U.num(a.Disposal_Amount), acc = sched.accumulated, gain = r2(P - (cost - acc));
+                    const L = [dr(pay(a.Disposal_Method, a.Disposal_Wallet), P), dr('1590', acc), cr('1500', cost)];
+                    if (gain > 0) L.push(cr('4900', gain)); else if (gain < 0) L.push(dr('5900', -gain));
+                    mv('FAD' + a.ID, a.Disposed_Date, 'الأصول', a.ID, 'استبعاد أصل — ' + a.Name, L);
+                }
+            });
+            // manual entries (and the fiscal year closing entries)
+            (D.JournalEntries || []).forEach(j => mv('JE' + j.ID, j.Date, j.Closing ? 'إقفال' : 'قيود يدوية', j.Doc_No || j.ID, j.Label || '', (U.parseJSON(j.Lines_JSON, []) || []).map(l => ({ a: String(l.account), d: U.num(l.debit), c: U.num(l.credit) })), { je: j }));
 
             // opening / reconciliation entry: what the sub-ledgers hold but no document explains
             const bal = {};
@@ -135,10 +166,30 @@ window.AccountingMixin = (function () {
                 const first = out.reduce((m, x) => (x.date && String(x.date) < m ? String(x.date) : m), U.today());
                 mv('OPEN', String(first).slice(0, 10) + 'T00:00:00', 'افتتاحي', 'OPEN', 'أرصدة افتتاحية وتسويات غير مقيدة بمستند', L);
             }
-            out.forEach(m => { m.day = U.toDayKey(m.date); m.amount = r2(U.sum(m.lines, l => l.d)); });
+            out.forEach(m => { m.day = U.toDayKey(m.date); m.amount = r2(U.sum(m.lines, l => l.d)); if (m.src && m.src.je && m.src.je.Closing) m.closing = true; });
             out.sort((a, b) => String(a.date).localeCompare(String(b.date)));
             movesCache = { v: this.dataVersion, store: this.totalCash, moves: out };
             return out;
+        },
+        bankTypeLabel(t) { return (Server.BANK_TYPES || {})[t] || t || ''; },
+        /** Straight-line depreciation of a fixed asset: one row per month ended, from the month after purchase
+            until it is fully depreciated or disposed of. */
+        assetSchedule(a) {
+            const cost = U.num(a.Cost), base = r2(cost - U.num(a.Salvage)), life = Math.max(1, Math.round(U.num(a.Life_Months)));
+            const monthly = r2(base / life);
+            const start = new Date(String(a.Date).slice(0, 10) + 'T00:00:00');
+            const stop = a.Status === 'disposed' ? String(a.Disposed_Date).slice(0, 10) : U.today();
+            const rows = [];
+            let acc = 0;
+            for (let i = 1; i <= life && !isNaN(start); i++) {
+                const key = U.dayKey(new Date(start.getFullYear(), start.getMonth() + i + 1, 0));
+                if (key > stop) break;
+                const amount = i === life ? r2(base - acc) : Math.min(monthly, r2(base - acc));
+                if (amount <= 0) break;
+                acc = r2(acc + amount);
+                rows.push({ month: key.slice(0, 7), date: key + 'T23:00:00', amount, accumulated: acc, book: r2(cost - acc) });
+            }
+            return { rows, monthly, accumulated: acc, book: r2(cost - acc), base, life };
         },
         docMove(id) { return this.moves.find(m => m.id === id) || null; },
         showDocMove(id) { const m = this.docMove(id); if (m) { this.moveView = m; this.openDialog('move'); } },
@@ -157,13 +208,15 @@ window.AccountingMixin = (function () {
             if (p === 'all') { this.acct.from = '2000-01-01'; this.acct.to = U.today(); }
         },
         _quarterEnd(y, q) { const last = new Date(y, q + 3, 0); return y + '-' + String(last.getMonth() + 1).padStart(2, '0') + '-' + String(last.getDate()).padStart(2, '0'); },
-        /** Per account: opening (before from), debit and credit in [from, to], closing. */
-        balances(from, to) {
+        /** Per account: opening (before from), debit and credit in [from, to], closing.
+            noClosing: leave the fiscal year closing entries out (income statement of a period). */
+        balances(from, to, noClosing) {
             const m = {};
             const get = a => (m[a] = m[a] || { code: a, open: 0, debit: 0, credit: 0 });
             this.moves.forEach(mv => {
                 const k = mv.day;
                 if (to && k > to) return;
+                if (noClosing && mv.closing) return;
                 mv.lines.forEach(l => {
                     const x = get(l.a);
                     if (from && k < from) x.open += l.d - l.c;
@@ -189,7 +242,7 @@ window.AccountingMixin = (function () {
         },
         /** Income statement for [from, to]. */
         get incomeStatement() {
-            const rows = this.balances(this.acct.from, this.acct.to);
+            const rows = this.balances(this.acct.from, this.acct.to, true);
             const net = r => r2(r.credit - r.debit); // income positive
             const pick = (type, sign) => rows.filter(r => r.type === type && (r.debit || r.credit)).map(r => ({ code: r.code, name: r.name, amount: sign * net(r) }));
             const income = pick('income', 1), expense = pick('expense', -1);
@@ -256,7 +309,7 @@ window.AccountingMixin = (function () {
             const acc = {};
             this.moves.forEach(m => {
                 const mo = m.day.slice(0, 7);
-                if (!cols.includes(mo) || m.day < from || m.day > to) return;
+                if (m.closing || !cols.includes(mo) || m.day < from || m.day > to) return;
                 m.lines.forEach(l => {
                     const t = this.accountType(l.a);
                     if (t !== 'income' && t !== 'expense') return;
@@ -278,7 +331,7 @@ window.AccountingMixin = (function () {
         /** Cash flow statement (direct method) for cash + wallets over the period. */
         get cashFlow() {
             const { from, to } = this.acct;
-            const CASH = ['1010', '1020'];
+            const CASH = ['1010', '1020', '1030'];
             const cat = code => {
                 const t = this.accountType(code);
                 if (code === '2900' || t === 'equity') return 'fin';
@@ -323,8 +376,8 @@ window.AccountingMixin = (function () {
             const bal = {}; this.balances('', this.acct.to).forEach(b => { bal[b.code] = b.close; });
             const open = {}; this.balances('', U.addDays(this.acct.from, -1)).forEach(b => { open[b.code] = b.close; });
             const g = c => U.num(bal[c]);
-            const curA = g('1010') + g('1020') + g('1100') + g('1110') + g('1200') + g('1300');
-            const curL = -(g('2010') + g('2100') + g('2900'));
+            const curA = g('1010') + g('1020') + g('1030') + g('1050') + g('1100') + g('1110') + g('1200') + g('1300') + g('1400');
+            const curL = -(g('2010') + g('2050') + g('2100') + g('2900'));
             const days = Math.max(1, Math.round((new Date(this.acct.to) - new Date(this.acct.from)) / 86400000) + 1);
             const avgInv = (U.num(open['1200']) + g('1200')) / 2;
             const cogs = U.sum(is.cogs, r => r.amount);
@@ -405,7 +458,7 @@ window.AccountingMixin = (function () {
         // ------------------------------------------------------------- customer payments
         customerCreditDue(name) {
             const due = U.sum((this.data.Sales || []).filter(s => s.Customer === name), s => this.saleDue(s));
-            const paid = U.sum((this.data.CustPayments || []).filter(p => p.Customer === name), p => p.Amount);
+            const paid = U.sum((this.data.CustPayments || []).concat(this.custSettlements).filter(p => p.Customer === name), p => p.Amount);
             const ret = U.sum((this.data.Returns || []).filter(r => r.Customer === name && r.Refund_Method === 'Debt'), r => r.Total);
             return r2(due - paid - ret);
         },
@@ -452,7 +505,7 @@ window.AccountingMixin = (function () {
             names.forEach(name => {
                 if (!name) return;
                 const debits = (this.data.Sales || []).filter(s => s.Customer === name && this.saleDue(s) > 0).map(s => ({ date: s.Date, amount: this.saleDue(s) }));
-                const credit = U.sum((this.data.CustPayments || []).filter(p => p.Customer === name), p => p.Amount) + U.sum((this.data.Returns || []).filter(r => r.Customer === name && r.Refund_Method === 'Debt'), r => r.Total);
+                const credit = U.sum((this.data.CustPayments || []).concat(this.custSettlements).filter(p => p.Customer === name), p => p.Amount) + U.sum((this.data.Returns || []).filter(r => r.Customer === name && r.Refund_Method === 'Debt'), r => r.Total);
                 const open = this._fifo(debits, credit);
                 (this.data.Installments || []).filter(c => c.Customer === name).forEach(c => this.generateInstallmentSchedule(c).forEach(x => {
                     const left = r2(U.num(x.amount) - U.num(x.paidAmount));

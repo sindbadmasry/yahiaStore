@@ -48,7 +48,7 @@
                     roomIn: C.room(acct, u, 1), roomOut: C.room(acct, u, -1),
                     lastCheck: acct ? acct.Last_Check || '' : '', registered: !!acct
                 });
-            }).sort((a, b) => (b.active - a.active) || a.name.localeCompare(b.name, 'ar'));
+            }).filter(w => this.walletOk(w.name)).sort((a, b) => (b.active - a.active) || a.name.localeCompare(b.name, 'ar'));
             wCache = { v: this.dataVersion, day, list };
             return list;
         },
