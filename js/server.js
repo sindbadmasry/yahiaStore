@@ -1845,10 +1845,10 @@
         // ---------------- public online catalog (names, prices and availability only)
         publishCatalog(d, B, c) {
             const deny = isAdminOnly(c); if (deny) return deny;
-            const items = list(d.items).slice(0, 6000).map(i => ({ n: String(i.n || '').slice(0, 120), p: round2(i.p), c: String(i.c || '').slice(0, 60), a: !!i.a, g: String(i.g || '').slice(0, 80) })).filter(i => i.n);
+            const items = list(d.items).slice(0, 6000).map(i => ({ n: String(i.n || '').slice(0, 120), p: d.noPrice ? 0 : round2(i.p), c: String(i.c || '').slice(0, 60), a: !!i.a, g: String(i.g || '').slice(0, 80) })).filter(i => i.n);
             const per = 1200, pages = Math.max(1, Math.ceil(items.length / per));
             for (let k = 0; k < pages; k++) B.set('Catalog', 'p' + k, { Page: k, Items: items.slice(k * per, (k + 1) * per) }, false);
-            B.set('Catalog', 'main', { Shop: String(cfgValue('shop_name') || '2M'), Phone: String(d.phone || ''), Note: String(d.note || '').slice(0, 300), Updated: B.t, Pages: pages, Count: items.length }, false);
+            B.set('Catalog', 'main', { Shop: String(cfgValue('shop_name') || '2M'), Phone: String(d.phone || ''), Note: String(d.note || '').slice(0, 300), NoPrice: !!d.noPrice, Updated: B.t, Pages: pages, Count: items.length }, false);
             B.noAudit = true;
             B.audit('publishCatalog', { count: items.length, pages });
             return { count: items.length, pages };

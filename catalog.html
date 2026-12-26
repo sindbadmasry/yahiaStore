@@ -96,11 +96,11 @@
         function saveOrder() { sessionStorage.setItem('2m_catalog_order', JSON.stringify(Array.from(order.entries()))); }
         function renderBar() {
             let total = 0, n = 0; const lines = [];
-            order.forEach((qty, name) => { const it = items.find(i => i.n === name); if (!it || qty <= 0) return; total += it.p * qty; n += qty; lines.push('• ' + it.n + ' × ' + qty + ' = ' + money(it.p * qty)); });
+            order.forEach((qty, name) => { const it = items.find(i => i.n === name); if (!it || qty <= 0) return; total += it.p * qty; n += qty; lines.push('• ' + it.n + ' × ' + qty + (main.NoPrice ? '' : ' = ' + money(it.p * qty))); });
             $('bar').hidden = !n || !main.Phone;
-            $('total').textContent = money(total);
+            $('total').textContent = main.NoPrice ? 'طلبك' : money(total);
             $('count').textContent = n + ' قطعة';
-            const text = 'مرحباً ' + (main.Shop || '') + '، أريد طلب:\n' + lines.join('\n') + '\nالإجمالي: ' + money(total);
+            const text = 'مرحباً ' + (main.Shop || '') + '، أريد طلب:\n' + lines.join('\n') + (main.NoPrice ? '\nبرجاء إرسال الأسعار' : '\nالإجمالي: ' + money(total));
             $('send').href = 'https://wa.me/' + phoneIntl(main.Phone) + '?text=' + encodeURIComponent(text);
         }
         function renderChips() {
@@ -110,11 +110,11 @@
         function render() {
             const nq = norm(q);
             const list = items.filter(i => (cat === 'all' || i.c === cat) && (!nq || norm(i.n + ' ' + i.c + ' ' + (i.g || '')).includes(nq)));
-            $('meta').textContent = list.length + ' منتج' + (main.Updated ? ' • آخر تحديث للأسعار ' + new Date(main.Updated).toLocaleDateString('ar-EG') : '');
+            $('meta').textContent = list.length + ' منتج' + (main.Updated ? (main.NoPrice ? ' • آخر تحديث ' : ' • آخر تحديث للأسعار ') + new Date(main.Updated).toLocaleDateString('ar-EG') : '');
             $('grid').innerHTML = list.slice(0, 400).map(i => {
                 const k = esc(i.n), qty = order.get(i.n) || 0;
                 return '<div class="item">' + (window.Look ? (() => { const pr = { Code: i.n, Product_Name: i.n, Category: i.c, Parent: i.g }, v = Look.of(pr); return '<span class="av p-look is-' + v.type + '" style="' + esc(v.style || '') + '">' + Look.html(pr) + '</span>'; })() : '<span class="av" style="background:' + color(i.c || i.n) + '">' + esc(String(i.n).trim().slice(0, 2)) + '</span>') +
-                    '<div class="n">' + esc(i.n) + '</div><div class="c">' + esc(i.c || '') + '</div><div class="p">' + money(i.p) + '</div>' +
+                    '<div class="n">' + esc(i.n) + '</div><div class="c">' + esc(i.c || '') + '</div>' + (main.NoPrice ? '' : '<div class="p">' + money(i.p) + '</div>') +
                     (i.a ? '' : '<div class="out">غير متوفر حالياً</div>') +
                     (main.Phone && i.a ? '<div class="qty">' + (qty ? '<button data-d="-1" data-k="' + k + '">−</button><b>' + qty + '</b><button data-d="1" data-k="' + k + '">+</button>' : '<button class="add" data-d="1" data-k="' + k + '"><i class="fa-solid fa-plus"></i> أضف للطلب</button>') + '</div>' : '') + '</div>';
             }).join('');
@@ -140,6 +140,7 @@
                 $('shop').textContent = main.Shop || 'الكتالوج';
                 if (main.Phone) { $('call').hidden = false; $('call').href = 'tel:' + main.Phone; }
                 if (main.Note) { $('note').hidden = false; $('note').textContent = main.Note; }
+                if (main.NoPrice) $('sub').textContent = 'المنتجات المتوفرة';
                 const pages = Math.max(1, Math.min(10, Number(main.Pages) || 1));
                 const snaps = await Promise.all(Array.from({ length: pages }, (_, k) => db.collection('Catalog').doc('p' + k).get()));
                 items = [].concat(...snaps.map(s => (s.exists && Array.isArray(s.data().Items)) ? s.data().Items : []))

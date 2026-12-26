@@ -70,7 +70,7 @@
         { key: 'offline', sec: 'ops', icon: 'fa-plane-slash', title: 'العمل بدون إنترنت (طابور المزامنة)', desc: 'البيع والعمليات تعمل دائماً بدون إنترنت؛ هذه الخاصية تعرض طابور العمليات المحفوظة على الجهاز وحالة رفعها، وتميّز الفواتير المسجلة دون اتصال.' },
         { key: 'auto_backup', sec: 'ops', icon: 'fa-clock-rotate-left', title: 'نسخ احتياطي يومي تلقائي', desc: 'نسخة كاملة يومياً على جهاز المدير مع الاحتفاظ بآخر النسخ، وتنزيلها أو استعادتها بضغطة.', extra: 'backups', opts: [N('keep', 'عدد النسخ المحفوظة', 7), C('download', 'تنزيل ملف النسخة تلقائياً كل يوم', false)] },
         { key: 'daily_report', sec: 'ops', icon: 'fa-paper-plane', title: 'تقرير يومي على واتساب', desc: 'ملخص اليوم (مبيعات، أرباح، مصروفات، صيانة، محافظ، نقدية الدرج، المتأخرات) جاهز للإرسال لرقم المالك بضغطة، مع تنبيه في موعده.', extra: 'report', opts: [{ k: 'phone', label: 'رقم واتساب المالك', type: 'tel', def: '' }, N('hour', 'موعد التقرير (الساعة 0-23)', 22), C('profit', 'تضمين الأرباح', true)] },
-        { key: 'catalog', sec: 'ops', icon: 'fa-store', title: 'كتالوج أونلاين', desc: 'صفحة عامة بأسماء المنتجات وأسعارها وتوفرها فقط (بدون التكلفة أو الكميات) للمشاركة مع العملاء، مع طلب عبر واتساب.', extra: 'catalog', opts: [{ k: 'phone', label: 'رقم واتساب الطلبات', type: 'tel', def: '' }, C('show_out', 'إظهار الأصناف غير المتوفرة', true), C('auto', 'تحديث الكتالوج تلقائياً عند تغيّر المخزون أو الأسعار', true), T('note', 'رسالة أعلى الكتالوج', '')] },
+        { key: 'catalog', sec: 'ops', icon: 'fa-store', title: 'كتالوج أونلاين', desc: 'صفحة عامة بأسماء المنتجات وأسعارها وتوفرها فقط (بدون التكلفة أو الكميات) للمشاركة مع العملاء، مع طلب عبر واتساب.', extra: 'catalog', opts: [{ k: 'phone', label: 'رقم واتساب الطلبات', type: 'tel', def: '' }, C('show_out', 'إظهار الأصناف غير المتوفرة', true), C('show_price', 'إظهار الأسعار في الكتالوج', true), C('auto', 'تحديث الكتالوج تلقائياً عند تغيّر المخزون أو الأسعار', true), T('note', 'رسالة أعلى الكتالوج', '')] },
         { key: 'display', sec: 'ops', icon: 'fa-display', title: 'شاشة العميل', desc: 'شاشة ثانية مواجهة للعميل تعرض الأصناف والخصومات والإجمالي لحظياً أثناء البيع، ثم رسالة شكر.', extra: 'display' },
         { key: 'eta', sec: 'ops', icon: 'fa-file-invoice', title: 'الفاتورة والإيصال الإلكتروني (مصلحة الضرائب)', desc: 'يحتاج تسجيلاً رسمياً في منظومة الفاتورة الإلكترونية وشهادة توقيع إلكتروني وخادماً وسيطاً للتوقيع والإرسال، لذلك لا يمكن تفعيله من داخل التطبيق وحده.', disabled: true },
         // ---- existing apps
@@ -616,9 +616,9 @@
             return list.filter(i => U.norm(i.Product_Name + ' ' + i.Code).includes(q)).slice(0, 30);
         },
         get catalogItems() {
-            const showOut = !!this.fo('catalog', 'show_out'), h = this.catalogHidden;
+            const showOut = !!this.fo('catalog', 'show_out'), noPrice = !this.fo('catalog', 'show_price'), h = this.catalogHidden;
             return (this.data.Inventory || []).filter(i => i.Product_Name && (showOut || U.num(i.Stock) > 0) && U.num(i.Selling_Price) > 0 && !h.cats.includes(i.Category || 'صنف عام') && !h.items.includes(String(i.Code)))
-                .map(i => ({ n: i.Product_Name, p: U.num(i.Selling_Price), c: i.Category || 'صنف عام', a: U.num(i.Stock) > 0, g: i.Parent || '' }));
+                .map(i => ({ n: i.Product_Name, p: noPrice ? 0 : U.num(i.Selling_Price), c: i.Category || 'صنف عام', a: U.num(i.Stock) > 0, g: i.Parent || '' }));
         },
         get catalogSig() {
             const s = JSON.stringify([this.catalogItems, this.fo('catalog', 'phone') || '', this.fo('catalog', 'note') || '']);
@@ -629,7 +629,7 @@
         async publishCatalog(silent) {
             const items = this.catalogItems, sig = this.catalogSig;
             if (!items.length) { if (!silent) this.showToast('لا توجد منتجات بأسعار للنشر', 'warning'); return; }
-            const payload = { items, phone: this.fo('catalog', 'phone') || '', note: this.fo('catalog', 'note') || '' };
+            const payload = { items, phone: this.fo('catalog', 'phone') || '', note: this.fo('catalog', 'note') || '', noPrice: !this.fo('catalog', 'show_price') };
             let res;
             if (silent) { try { res = await Server.call('publishCatalog', U.clean(payload), this.apiCtx); } catch (e) { res = null; } }
             else res = await this.callApi('publishCatalog', payload);
