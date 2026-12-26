@@ -356,7 +356,7 @@
     /** Operations that post money or stock: refused while today is inside a closed period. */
     const LEDGER_ACTIONS = ['processSale', 'voidSale', 'processReturn', 'addExpense', 'walletTransaction', 'walletTransfer', 'reconcileWallet', 'reverseWalletTx',
         'payInstallment', 'paySupplier', 'savePurchaseInvoice', 'returnPurchase', 'saveJournalEntry', 'reverseJournalEntry', 'receiveCustomerPayment', 'saveStockCount',
-        'saveNewInstallmentContract', 'closeShift', 'addMaintPart', 'removeMaintPart',
+        'saveNewInstallmentContract', 'closeShift', 'addMaintPart', 'removeMaintPart', 'maintPayment',
         'addEmpTx', 'paySalary', 'receivePO', 'bankTransaction', 'saveCheque', 'setChequeStatus', 'saveAsset', 'disposeAsset', 'applyLateFees'];
     const ACCOUNT_TYPES = ['asset', 'liability', 'equity', 'income', 'expense'];
     const accountOf = code => (window.COA ? COA.ACCOUNTS.find(a => a.code === String(code)) : null) || byKey('Accounts', 'Code', String(code));
@@ -388,7 +388,7 @@
     const PERM_DEFAULTS = { sell: true, discount: true, credit: true, returns: true, maintenance: true, maint_collect: true, wallets: true, expenses: true, collect: true, shortages: true, see_cost: false, view_stock: false, view_customers: false };
     const PERM_LABELS = { sell: 'البيع', discount: 'منح الخصم', credit: 'البيع الآجل والتقسيط', returns: 'المرتجعات', maintenance: 'الصيانة', maint_collect: 'تسليم الأجهزة وتحصيل الصيانة', wallets: 'عمليات المحافظ', expenses: 'تسجيل المصروفات', collect: 'التحصيل من العملاء', shortages: 'النواقص' };
     /** Operation → permission it needs. */
-    const PERM_OF = { processSale: 'sell', processReturn: 'returns', saveMaintenance: 'maintenance', updateMaintenance: 'maintenance', addMaintPart: 'maintenance', walletTransaction: 'wallets', walletTransfer: 'wallets', reconcileWallet: 'wallets', addExpense: 'expenses', payInstallment: 'collect', receiveCustomerPayment: 'collect', addInstallmentPenalty: 'collect', saveShortage: 'shortages', setShortageStatus: 'shortages' };
+    const PERM_OF = { processSale: 'sell', processReturn: 'returns', saveMaintenance: 'maintenance', updateMaintenance: 'maintenance', addMaintPart: 'maintenance', maintPayment: 'maint_collect', walletTransaction: 'wallets', walletTransfer: 'wallets', reconcileWallet: 'wallets', addExpense: 'expenses', payInstallment: 'collect', receiveCustomerPayment: 'collect', addInstallmentPenalty: 'collect', saveShortage: 'shortages', setShortageStatus: 'shortages' };
     function userPerms(c) {
         const u = c && c.uid ? cache.Users.find(x => x._id === c.uid) : null;
         return Object.assign({}, PERM_DEFAULTS, parseObj(u && u.Perms));
@@ -828,17 +828,32 @@
             if (!m) return fail('طلب الصيانة غير موجود');
             const rec = {};
             if (d.status && /تسليم|Delivered/i.test(d.status) && !m.Collected) { const deny = denyPerm(c, 'maint_collect'); if (deny) return deny; }
-            // delivery: the repair is paid now (once), into the drawer or a wallet
+            // delivery: the repair price is earned now; what was not paid (deposits + paid now) can go on the customer's account
             if (d.status && /تسليم|Delivered/i.test(d.status) && !m.Collected) {
-                const amount = round2(d.collectAmount !== undefined && d.collectAmount !== '' ? d.collectAmount : (d.finalCost !== undefined && d.finalCost !== '' ? d.finalCost : (m.Warranty_Of ? 0 : (m.Final_Cost || m.Expected_Cost))));
-                if (amount < 0) return fail('مبلغ التحصيل غير صحيح');
-                const method = d.collectMethod === 'Wallet' ? 'Wallet' : 'Cash';
-                if (amount > 0) {
-                    const lk = lockedFail(); if (lk) return lk;
-                    if (method === 'Wallet') { if (!d.walletName) return fail('حدد المحفظة'); B.wallet(d.walletName, IN, amount, 'صيانة ' + id, 'maintenance'); }
-                    else B.cash(amount);
+                const price = round2(d.finalCost !== undefined && d.finalCost !== '' ? d.finalCost : (m.Warranty_Of ? 0 : (m.Final_Cost || m.Expected_Cost)));
+                const pays = list(m.Payments_JSON), deposit = round2(pays.reduce((t, p) => t + num(p.amount), 0));
+                let now = round2(d.collectAmount !== undefined && d.collectAmount !== '' ? d.collectAmount : Math.max(0, price - deposit));
+                if (price < 0 || now < 0) return fail('مبلغ التحصيل غير صحيح');
+                if (round2(deposit + now) > price + 0.005) return fail('المحصّل (' + round2(deposit + now) + ') أكبر من تكلفة الإصلاح (' + price + ')');
+                const due = round2(price - deposit - now);
+                if (due > 0.005) {
+                    if (d.dueTo !== 'account') return fail('المتبقي ' + due + ' لم يُحصّل: حصّله كاملاً أو اختر «الباقي آجل على حساب العميل»');
+                    if (!m.Client_Name) return fail('اكتب اسم العميل لتسجيل الباقي على حسابه');
+                    const deny2 = denyPerm(c, 'credit'); if (deny2) return deny2;
                 }
-                Object.assign(rec, { Collected: true, Paid_Amount: amount, Pay_Method: method, Wallet_Name: method === 'Wallet' ? d.walletName : '', Collected_Date: B.t, Collected_By: B.ctx.user, Collected_Store: B.ctx.store, VAT: vatIn(amount, vatRate()), VAT_Rate: vatRate() });
+                const method = d.collectMethod === 'Wallet' ? 'Wallet' : 'Cash';
+                if (now > 0) {
+                    const lk = lockedFail(); if (lk) return lk;
+                    if (method === 'Wallet') { if (!d.walletName) return fail('حدد المحفظة'); if (!walletAllowed(c, d.walletName)) return fail('غير مسموح لك بالعمل على المحفظة ' + d.walletName); B.wallet(d.walletName, IN, now, 'صيانة ' + id, 'maintenance'); }
+                    else B.cash(now);
+                    pays.push({ key: newId('MPay'), date: B.t, amount: now, method, wallet: method === 'Wallet' ? d.walletName : '', kind: 'delivery', user: B.ctx.user, store: B.ctx.store });
+                }
+                if (due > 0.005) B.customer(m.Client_Name, m.Phone_Number);
+                Object.assign(rec, {
+                    Collected: true, Paid_Amount: price, Deposit: deposit, Collected_Now: now, Due: due > 0.005 ? due : 0, Payments_JSON: JSON.stringify(pays),
+                    Pay_Method: method, Wallet_Name: method === 'Wallet' ? d.walletName : '', Collected_Date: B.t, Collected_By: B.ctx.user, Collected_Store: B.ctx.store,
+                    VAT: vatIn(price, vatRate()), VAT_Rate: vatRate()
+                });
             }
             if (d.status) rec.Status = d.status;
             if (d.finalCost !== undefined && d.finalCost !== '') rec.Final_Cost = num(d.finalCost);
@@ -1257,9 +1272,24 @@
             else B.inc('Suppliers', pur.Supplier_ID, 'Balance', -total);
             return { id, total };
         },
-        addMaintPart(d, B) {
+        addMaintPart(d, B, c) {
             const m = byKey('Maintenance', 'ID', d.id);
             if (!m) return fail('طلب الصيانة غير موجود');
+            if (d.external) {
+                const name = String(d.name || '').trim(), qty = num(d.qty) || 1, cost = round2(d.cost);
+                if (!name || cost < 0 || qty <= 0) return fail('اكتب اسم القطعة وتكلفتها');
+                const method = ['Cash', 'Wallet'].includes(d.method) ? d.method : 'None', total = round2(cost * qty);
+                if (method !== 'None' && total > 0) {
+                    const lk = lockedFail(); if (lk) return lk;
+                    if (method === 'Wallet') { if (!d.walletName) return fail('حدد المحفظة'); if (!walletAllowed(c, d.walletName)) return fail('غير مسموح لك بالعمل على المحفظة ' + d.walletName); B.wallet(d.walletName, OUT, total, 'قطعة غيار خارجية: ' + name, 'maintenance'); }
+                    else B.cash(-total);
+                }
+                const parts = list(m.Parts_JSON);
+                parts.push({ key: newId('MP'), code: '', name, qty, cost, external: true, paid: method, wallet: method === 'Wallet' ? d.walletName : '', supplier: String(d.supplier || '').trim(), date: B.t, user: B.ctx.user, store: B.ctx.store });
+                B.set('Maintenance', m.ID, { Parts_JSON: JSON.stringify(parts), Parts_Cost: round2(parts.reduce((t, x) => t + x.cost * x.qty, 0)) });
+                B.add('MaintLog', { Time: B.t, Maint_Key: m.ID, Status: '', Note: 'قطعة خارجية: ' + name + ' × ' + qty + ' بتكلفة ' + total + (method === 'Cash' ? ' (من الدرج)' : method === 'Wallet' ? ' (من ' + d.walletName + ')' : ' (لم تُدفع من المحل)'), User: B.ctx.user });
+                return {};
+            }
             const p = byKey('Inventory', 'Code', d.code);
             if (!p) return fail('الصنف غير موجود بالمخزون');
             const qty = num(d.qty) || 1;
@@ -1280,8 +1310,41 @@
             if (!part) return fail('القطعة غير موجودة');
             const rest = parts.filter(x => x.key !== d.key);
             B.set('Maintenance', m.ID, { Parts_JSON: JSON.stringify(rest), Parts_Cost: round2(rest.reduce((t, x) => t + x.cost * x.qty, 0)) });
-            B.stock(part.code, num(part.qty), part.store);
+            if (part.external) {
+                const total = round2(num(part.cost) * num(part.qty));
+                if (part.paid === 'Cash' && total > 0) B.cash(total, part.store);
+                if (part.paid === 'Wallet' && total > 0) B.wallet(part.wallet, IN, total, 'إلغاء قطعة خارجية: ' + part.name, 'maintenance');
+            } else B.stock(part.code, num(part.qty), part.store);
             B.add('MaintLog', { Time: B.t, Maint_Key: m.ID, Status: '', Note: 'إرجاع قطعة للمخزون: ' + part.name + ' × ' + part.qty, User: B.ctx.user });
+            return {};
+        },
+
+        /** A payment from the repair customer: a deposit before delivery, or settling what was left on account after it. */
+        maintPayment(d, B, c) {
+            const m = byKey('Maintenance', 'ID', d.id);
+            if (!m) return fail('طلب الصيانة غير موجود');
+            if (/ملغي/.test(m.Status || '')) return fail('الطلب ملغي');
+            const amount = round2(d.amount);
+            if (amount <= 0) return fail('أدخل المبلغ');
+            const method = d.method === 'Wallet' ? 'Wallet' : 'Cash';
+            if (method === 'Wallet') { if (!d.walletName) return fail('حدد المحفظة'); if (!walletAllowed(c, d.walletName)) return fail('غير مسموح لك بالعمل على المحفظة ' + d.walletName); }
+            const pays = list(m.Payments_JSON), rec = {};
+            let kind = 'deposit';
+            if (m.Collected) {
+                const due = num(m.Due);
+                if (due <= 0) return fail('لا يوجد مبلغ متبقٍ على هذا الطلب');
+                if (amount > due + 0.005) return fail('المبلغ أكبر من المتبقي (' + due + ')');
+                kind = 'later'; rec.Due = round2(due - amount);
+            } else {
+                const price = num(m.Final_Cost || m.Expected_Cost), paid = pays.reduce((t, p) => t + num(p.amount), 0);
+                if (price > 0 && paid + amount > price + 0.005) return fail('العربون أكبر من تكلفة الإصلاح (' + price + ')');
+            }
+            if (method === 'Wallet') B.wallet(d.walletName, IN, amount, (kind === 'deposit' ? 'عربون صيانة ' : 'تحصيل صيانة ') + m.ID, 'maintenance'); else B.cash(amount);
+            pays.push({ key: newId('MPay'), date: B.t, amount, method, wallet: method === 'Wallet' ? d.walletName : '', kind, user: B.ctx.user, store: B.ctx.store, note: String(d.note || '') });
+            rec.Payments_JSON = JSON.stringify(pays);
+            if (kind === 'deposit') rec.Deposit = round2(pays.filter(p => p.kind === 'deposit').reduce((t, p) => t + num(p.amount), 0));
+            B.set('Maintenance', m.ID, rec);
+            B.add('MaintLog', { Time: B.t, Maint_Key: m.ID, Status: '', Note: (kind === 'deposit' ? 'عربون ' : 'تحصيل المتبقي ') + amount + (method === 'Wallet' ? ' (محفظة ' + d.walletName + ')' : ' (نقدي)'), User: B.ctx.user });
             return {};
         },
 

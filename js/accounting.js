@@ -104,9 +104,25 @@ window.AccountingMixin = (function () {
             (D.Expenses || []).forEach(e => mv('E' + (e.ID || e._i), e.Date, 'المصروفات', e.ID || '', this.expDesc(e), [dr(e.Account || '5100', U.num(e.Amount)), cr(this.expMethod(e) === 'Wallet' ? '1020' : '1010', U.num(e.Amount))]));
             // repairs: revenue when delivered and paid, parts when taken from stock
             (D.Maintenance || []).forEach(m => {
-                const P = U.num(m.Paid_Amount), vat = U.num(m.VAT);
-                if (m.Collected && P) mv('M' + m.ID, m.Collected_Date || m.Delivered_Date || m.Date, 'الصيانة', m.ID, 'إصلاح ' + (m.Phone_Type || '') + ' — ' + (m.Client_Name || ''), [dr(pay(m.Pay_Method, m.Wallet_Name), P), cr('4100', P - vat), cr('2100', vat)]);
-                this.maintParts(m).forEach(x => { const v = U.num(x.cost) * U.num(x.qty); mv('MP' + x.key, x.date || m.Date, 'الصيانة', m.ID, 'قطعة غيار ' + (x.name || x.code) + ' — ' + (m.Phone_Type || ''), [dr('5020', v), cr('1200', v)]); });
+                const P = U.num(m.Paid_Amount), vat = U.num(m.VAT), who = (m.Phone_Type || '') + ' — ' + (m.Client_Name || '');
+                const pays = this.maintPays(m);
+                pays.forEach(p => {
+                    const a = U.num(p.amount);
+                    if (!a || p.kind === 'delivery') return;
+                    if (p.kind === 'deposit') mv('MD' + p.key, p.date, 'الصيانة', m.ID, 'عربون إصلاح ' + who, [dr(pay(p.method, p.wallet), a), cr('2060', a)]);
+                    else mv('ML' + p.key, p.date, 'الصيانة', m.ID, 'تحصيل متبقي إصلاح ' + who, [dr(pay(p.method, p.wallet), a), cr('1100', a)]);
+                });
+                if (m.Collected && P) {
+                    if (m.Payments_JSON) {
+                        const dep = U.num(m.Deposit), now = U.num(m.Collected_Now), due = r2(P - dep - now);
+                        mv('M' + m.ID, m.Collected_Date || m.Delivered_Date || m.Date, 'الصيانة', m.ID, 'إصلاح ' + who, [dr('2060', dep), dr(pay(m.Pay_Method, m.Wallet_Name), now), dr('1100', due), cr('4100', P - vat), cr('2100', vat)], { form: 'maintenance', rec: m });
+                    } else mv('M' + m.ID, m.Collected_Date || m.Delivered_Date || m.Date, 'الصيانة', m.ID, 'إصلاح ' + who, [dr(pay(m.Pay_Method, m.Wallet_Name), P), cr('4100', P - vat), cr('2100', vat)]);
+                }
+                this.maintParts(m).forEach(x => {
+                    const v = U.num(x.cost) * U.num(x.qty);
+                    const from = x.external ? (x.paid === 'Cash' ? '1010' : x.paid === 'Wallet' ? '1020' : '3020') : '1200';
+                    mv('MP' + x.key, x.date || m.Date, 'الصيانة', m.ID, (x.external ? 'قطعة خارجية ' : 'قطعة غيار ') + (x.name || x.code) + ' — ' + (m.Phone_Type || ''), [dr('5020', v), cr(from, v)]);
+                });
             });
             // stock counts applied, drawer adjustments
             (D.StockCounts || []).forEach(k => { const v = U.num(k.Diff_Value); if (k.Applied && v) mv('K' + k.ID, k.Date, 'المخزون', k.ID, 'فروقات جرد ' + k.ID, [dr('1200', v), cr('5200', v)]); });

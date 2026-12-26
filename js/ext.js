@@ -137,7 +137,9 @@
         maintTarget: null,
         openMaintStatus(r, status) {
             this.maintTarget = r;
-            this.maintForm = { status: status || this.maintStatus(r), finalCost: r.Final_Cost || r.Expected_Cost || '', note: '', technician: r.Technician || '', notify: true, collect: r.Final_Cost || r.Expected_Cost || '', method: 'Cash', walletName: '' };
+            const price = r.Warranty_Of ? U.num(r.Final_Cost) : (r.Final_Cost || r.Expected_Cost || '');
+            const rest = Math.max(0, Math.round((U.num(price) - U.sum(this.maintPays(r), p => p.amount)) * 100) / 100);
+            this.maintForm = { status: status || this.maintStatus(r), finalCost: price, note: '', technician: r.Technician || '', notify: true, collect: rest, method: 'Cash', walletName: '', dueTo: false };
             this.openDialog('maintStatus');
         },
         async submitMaintStatus() {
@@ -146,7 +148,9 @@
             const payload = { key: this.maintKey(r), id: r.ID || '', rowIndex: r._i, clientName: r.Client_Name || '', phoneType: r.Phone_Type || '', status: f.status, finalCost: f.finalCost, note: f.note, technician: f.technician };
             if (this.maintCollecting) {
                 if (f.method === 'Wallet' && !f.walletName) return this.showToast('اختر المحفظة', 'error');
-                Object.assign(payload, { collectAmount: f.collect === '' ? f.finalCost : f.collect, collectMethod: f.method, walletName: f.walletName });
+                if (this.maintDueAfter < -0.005) return this.showToast('المحصّل أكبر من تكلفة الإصلاح', 'error');
+                if (this.maintDueAfter > 0.005 && !f.dueTo) return this.showToast('حصّل المبلغ كاملاً أو فعّل «الباقي آجل على حساب العميل»', 'error');
+                Object.assign(payload, { collectAmount: f.collect === '' ? 0 : f.collect, collectMethod: f.method, walletName: f.walletName, dueTo: f.dueTo ? 'account' : '' });
             }
             const res = await this.callApi('updateMaintenance', payload);
             if (res && res.success) {
@@ -197,7 +201,7 @@
         },
         auditLabel(a) {
             return ({
-                processSale: 'بيع', saveProduct: 'حفظ منتج', saveMaintenance: 'استلام صيانة', updateMaintenance: 'تحديث صيانة', addExpense: 'مصروف',
+                processSale: 'بيع', saveProduct: 'حفظ منتج', saveMaintenance: 'استلام صيانة', updateMaintenance: 'تحديث صيانة', maintPayment: 'تحصيل صيانة', addExpense: 'مصروف',
                 updateSettings: 'تعديل إعدادات', walletTransaction: 'حركة محفظة', payInstallment: 'تحصيل قسط', addInstallmentPenalty: 'غرامة تأخير',
                 saveNewInstallmentContract: 'عقد تقسيط', savePurchaseInvoice: 'فاتورة مشتريات', processReturn: 'مرتجع', addUser: 'إضافة مستخدم',
                 updateUser: 'تعديل مستخدم', addSerials: 'إضافة سيريالات', saveStockCount: 'جرد', openShift: 'فتح وردية', closeShift: 'إغلاق وردية',
@@ -834,18 +838,64 @@
         // Maintenance: spare parts taken from stock
         // =================================================================
         maintParts(r) { return U.parseJSON(r && r.Parts_JSON, []) || []; },
+        maintPays(r) { return U.parseJSON(r && r.Payments_JSON, []) || []; },
+        /** What the repair customer still owes: before delivery the price minus deposits, after it what was left on account. */
+        maintBalance(r) {
+            if (!r) return 0;
+            if (r.Collected) return Math.max(0, U.num(r.Due));
+            const price = r.Warranty_Of ? U.num(r.Final_Cost) : U.num(r.Final_Cost || r.Expected_Cost);
+            return Math.max(0, Math.round((price - U.sum(this.maintPays(r), p => p.amount)) * 100) / 100);
+        },
         maintPartSearch: '',
         get maintPartResults() {
             const q = String(this.maintPartSearch || '').trim().toLowerCase();
             if (!q) return [];
             return (this.data.Inventory || []).filter(p => String(p.Code).toLowerCase().includes(q) || String(p.Product_Name || '').toLowerCase().includes(q)).slice(0, 8);
         },
+        openExternalPart(r) {
+            const W = () => [['', '— اختر —']].concat(this.dynamicWallets.map(w => [w.name, w.name]));
+            this.openGForm({
+                title: 'قطعة غيار من خارج المخزون', icon: 'fa-screwdriver-wrench', okLabel: 'إضافة', data: { qty: 1, method: 'Cash' },
+                intro: 'لقطعة اشتريتها لهذا الجهاز ولا تُسجَّل في المخزون. تُحسب تكلفتها على الإصلاح.',
+                fields: [
+                    { k: 'name', label: 'القطعة', req: true, ph: 'مثال: شاشة iPhone 11 أصلية' },
+                    { k: 'qty', label: 'الكمية', type: 'number', req: true },
+                    { k: 'cost', label: 'تكلفة القطعة الواحدة', type: 'number', req: true },
+                    { k: 'method', label: 'دُفع ثمنها من', type: 'select', options: [['Cash', 'الدرج (نقدي)'], ['Wallet', 'محفظة'], ['None', 'لم تُدفع من المحل (دفعها المالك/الفني)']] },
+                    { k: 'walletName', label: 'المحفظة', type: 'select', options: W, show: d => d.method === 'Wallet', req: true },
+                    { k: 'supplier', label: 'المورد / المحل', ph: 'اختياري' }
+                ],
+                submit: d => this.apiWrite('addMaintPart', Object.assign({ id: r.ID, external: true }, d), 'تمت إضافة القطعة')
+            });
+        },
+        openMaintPayment(r) {
+            const bal = this.maintBalance(r), W = () => [['', '— اختر —']].concat(this.dynamicWallets.map(w => [w.name, w.name]));
+            this.openGForm({
+                title: r.Collected ? 'تحصيل المتبقي — ' + (r.Client_Name || '') : 'تسجيل عربون / دفعة مقدمة', icon: 'fa-hand-holding-dollar', okLabel: 'تحصيل',
+                intro: (r.Collected ? 'المتبقي على العميل: ' : 'المتبقي من تكلفة الإصلاح: ') + U.money(bal),
+                data: { amount: bal || '', method: 'Cash' },
+                fields: [
+                    { k: 'amount', label: 'المبلغ', type: 'number', req: true },
+                    { k: 'method', label: 'طريقة الدفع', type: 'select', options: [['Cash', 'نقدي (الدرج)'], ['Wallet', 'محفظة إلكترونية']] },
+                    { k: 'walletName', label: 'المحفظة', type: 'select', options: W, show: d => d.method === 'Wallet', req: true },
+                    { k: 'note', label: 'ملاحظة' }
+                ],
+                submit: d => this.apiWrite('maintPayment', Object.assign({ id: r.ID }, d), 'تم تسجيل المبلغ')
+            });
+        },
+        maintPayKind(p) { return p.kind === 'deposit' ? 'عربون' : p.kind === 'later' ? 'تحصيل متبقي' : 'عند التسليم'; },
+        get maintDueAfter() {
+            const r = this.maintTarget, f = this.maintForm;
+            if (!r || !this.maintCollecting) return 0;
+            const dep = U.sum(this.maintPays(r), p => p.amount);
+            return Math.round((U.num(f.finalCost) - dep - U.num(f.collect)) * 100) / 100;
+        },
         async addMaintPart(r, p) {
             this.maintPartSearch = '';
             await this.apiWrite('addMaintPart', { id: r.ID, code: p.Code, qty: 1 }, 'تم صرف القطعة من المخزون', 'تعذر صرف القطعة');
         },
         removeMaintPart(r, part) {
-            this.showConfirm('إرجاع ' + part.name + ' للمخزون وحذفها من الطلب؟', () => this.apiWrite('removeMaintPart', { id: r.ID, key: part.key }, 'تمت إعادة القطعة للمخزون', 'تعذر الإرجاع'));
+            this.showConfirm(part.external ? 'حذف القطعة الخارجية ' + part.name + (part.paid === 'Cash' || part.paid === 'Wallet' ? ' ورد ثمنها؟' : '؟') : 'إرجاع ' + part.name + ' للمخزون وحذفها من الطلب؟', () => this.apiWrite('removeMaintPart', { id: r.ID, key: part.key }, 'تمت إعادة القطعة للمخزون', 'تعذر الإرجاع'));
         }
     };
 })();
