@@ -852,6 +852,20 @@
             return Math.max(0, Math.round((price - U.sum(this.maintPays(r), p => p.amount)) * 100) / 100);
         },
         maintPartSearch: '',
+        maintQuick: { cost: '', paid: 'Cash', wallet: '' },
+        async setMaintPrice(r, v) {
+            const n = U.num(v);
+            if (v === '' || n < 0 || n === U.num(r.Final_Cost || r.Expected_Cost)) return;
+            await this.apiWrite('updateMaintenance', { id: r.ID, finalCost: n, note: 'تعديل السعر إلى ' + n }, 'تم حفظ السعر', 'تعذر حفظ السعر');
+        },
+        /** One row: a description (optional) and a cost, paid from the drawer, a wallet or not by the shop. */
+        async quickMaintCost(r) {
+            const q = this.maintQuick, cost = U.num(q.cost);
+            if (!(cost > 0)) return this.showToast('اكتب التكلفة', 'error');
+            if (q.paid === 'Wallet' && !q.wallet) return this.showToast('اختر المحفظة', 'error');
+            const ok = await this.apiWrite('addMaintPart', { id: r.ID, external: true, name: this.maintPartSearch.trim() || 'تكلفة إصلاح', qty: 1, cost, method: q.paid, walletName: q.wallet }, 'تمت إضافة التكلفة', 'تعذرت الإضافة');
+            if (ok !== false) { this.maintPartSearch = ''; q.cost = ''; }
+        },
         get maintPartResults() {
             const q = String(this.maintPartSearch || '').trim().toLowerCase();
             if (!q) return [];

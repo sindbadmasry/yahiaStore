@@ -29,6 +29,7 @@
                     query: '',
                     terms: [],
                     filters: [...(a.defaultFilters || [])],
+                    chip: a.chips ? (a.chips.def || '') : '',
                     groupBy: a.defaultGroupBy ? [a.defaultGroupBy] : [],
                     view: (mobile && views.includes('kanban')) ? 'kanban' : (a.defaultView || views[0]),
                     sort: a.defaultSort ? { ...a.defaultSort } : null,
@@ -138,6 +139,16 @@
         pagePrev() { if (this.cs.page > 0) this.cs.page--; },
 
         // ---------- Columns ----------
+        /** Chips with counts, counted on what the search leaves (before the chip itself). */
+        get chipList() {
+            const a = this.ca, st = this.cs;
+            if (!a || !a.chips || !st) return [];
+            const terms = [...st.terms, st.query].map(t => U.norm(t.trim())).filter(Boolean), fields = a.searchFields || [];
+            const recs = (a.records() || []).filter(r => this.inBranch(r) && (!terms.length || terms.every(t => fields.some(f => U.norm(typeof f === 'function' ? f(r) : r[f]).includes(t)))));
+            const n = {}; recs.forEach(r => { const k = a.chips.fn(r); n[k] = (n[k] || 0) + 1; });
+            return [{ v: '', t: a.chips.all || 'الكل', n: recs.length }].concat(a.chips.order.map(v => ({ v, t: v, n: n[v] || 0, cls: a.chips.cls ? a.chips.cls(v) : '' })));
+        },
+        setChip(v) { if (this.cs) { this.cs.chip = v; this.cs.page = 0; } },
         /** Index of the first column a phone shows: grouped rows put their label there too. */
         mobileFirstCol(a) { const i = this.visibleColumns(a).findIndex(c => c.mobile !== false); return i < 0 ? 0 : i; },
         visibleColumns(a) {
@@ -171,7 +182,7 @@
         get processed() {
             const a = this.ca, st = this.cs;
             if (!a || !st) return { rows: [], groups: null, total: 0, offset: 0, limit: LIMIT, all: [] };
-            const sig = JSON.stringify([this.dataVersion, this.currentStore, this.branchFilter, st.query, st.terms, st.filters, st.groupBy, st.sort, st.page, a.sig ? a.sig() : 0]);
+            const sig = JSON.stringify([this.dataVersion, this.currentStore, this.branchFilter, st.query, st.terms, st.filters, st.chip, st.groupBy, st.sort, st.page, a.sig ? a.sig() : 0]);
             const m = memo.get(a.id);
             if (m && m.sig === sig) return m.val;
 
@@ -182,6 +193,8 @@
                 const fields = a.searchFields || [];
                 recs = recs.filter(r => terms.every(t => fields.some(f => U.norm(typeof f === 'function' ? f(r) : r[f]).includes(t))));
             }
+            // status chips (a one-tap filter bar above the records)
+            if (a.chips && st.chip) recs = recs.filter(r => a.chips.fn(r) === st.chip);
             // filters: OR inside a group, AND across groups
             if (st.filters.length) {
                 const all = this.allFilters(a);
