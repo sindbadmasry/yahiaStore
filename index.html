@@ -15,30 +15,30 @@
     <link rel="icon" href="icon-192.png">
     <link rel="apple-touch-icon" href="icon-192.png">
     <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
-    <link rel="stylesheet" href="css/odoo.css?v=9.0.4">
+    <link rel="stylesheet" href="css/odoo.css?v=9.0.6">
     <script src="vendor/html5-qrcode.min.js" defer></script>
     <script src="vendor/firebase/firebase-app-compat.js"></script>
     <script src="vendor/firebase/firebase-auth-compat.js"></script>
     <script src="vendor/firebase/firebase-firestore-compat.js"></script>
-    <script src="js/firebase-config.js?v=9.0.4"></script>
-    <script src="js/util.js?v=9.0.4"></script>
-    <script src="js/wallet-calc.js?v=9.0.4"></script>
-    <script src="js/coa.js?v=9.0.4"></script>
-    <script src="vendor/qrcode.js?v=9.0.4"></script>
-    <script src="js/pricing.js?v=9.0.4"></script>
-    <script src="js/look.js?v=9.0.4"></script>
-    <script src="js/server.js?v=9.0.4"></script>
-    <script src="js/core.js?v=9.0.4"></script>
-    <script src="js/engine.js?v=9.0.4"></script>
-    <script src="js/domain.js?v=9.0.4"></script>
-    <script src="js/ext.js?v=9.0.4"></script>
-    <script src="js/wallets.js?v=9.0.4"></script>
-    <script src="js/accounting.js?v=9.0.4"></script>
-    <script src="js/reports.js?v=9.0.4"></script>
-    <script src="js/features.js?v=9.0.4"></script>
-    <script src="js/modules.js?v=9.0.4"></script>
-    <script src="js/registry.js?v=9.0.4"></script>
-    <script src="js/main.js?v=9.0.4"></script>
+    <script src="js/firebase-config.js?v=9.0.6"></script>
+    <script src="js/util.js?v=9.0.6"></script>
+    <script src="js/wallet-calc.js?v=9.0.6"></script>
+    <script src="js/coa.js?v=9.0.6"></script>
+    <script src="vendor/qrcode.js?v=9.0.6"></script>
+    <script src="js/pricing.js?v=9.0.6"></script>
+    <script src="js/look.js?v=9.0.6"></script>
+    <script src="js/server.js?v=9.0.6"></script>
+    <script src="js/core.js?v=9.0.6"></script>
+    <script src="js/engine.js?v=9.0.6"></script>
+    <script src="js/domain.js?v=9.0.6"></script>
+    <script src="js/ext.js?v=9.0.6"></script>
+    <script src="js/wallets.js?v=9.0.6"></script>
+    <script src="js/accounting.js?v=9.0.6"></script>
+    <script src="js/reports.js?v=9.0.6"></script>
+    <script src="js/features.js?v=9.0.6"></script>
+    <script src="js/modules.js?v=9.0.6"></script>
+    <script src="js/registry.js?v=9.0.6"></script>
+    <script src="js/main.js?v=9.0.6"></script>
     <script src="vendor/alpine.min.js" defer></script>
 </head>
 
@@ -1611,7 +1611,25 @@
                                                                                 <button class="btn btn-light btn-sm" @click="copyText(catalogUrl, 'تم نسخ رابط الكتالوج')"><i class="fa-solid fa-copy"></i> نسخ الرابط</button>
                                                                             </div>
                                                                             <div class="o-qr-box" x-html="qrSvg(catalogUrl, 3)"></div>
-                                                                            <p class="small text-muted mb-0">لا يتحدث الكتالوج تلقائياً: اضغط «نشر» بعد تعديل الأسعار أو المخزون. يظهر للعميل الاسم والسعر والتوفر فقط.</p>
+                                                                            <p class="small text-muted mb-1" x-text="(fo('catalog', 'auto') ? 'يتحدث تلقائياً خلال دقيقة من أي تغيير في المنتجات أو الأسعار أو المخزون (من جهاز مفتوح عليه حساب مدير).' : 'التحديث التلقائي متوقف: اضغط «نشر» بعد التعديل.') + (catalogAt ? ' آخر نشر: ' + U.datetime(catalogAt) : '')"></p>
+                                                                            <div class="o-separator">الأقسام الظاهرة في الكتالوج</div>
+                                                                            <div class="d-flex flex-wrap gap-1" data-catalog-cats>
+                                                                                <template x-for="c in catalogCategories" :key="c.c">
+                                                                                    <button type="button" class="o-chip" :class="catalogHiddenCat(c.c) ? 'is-off' : 'active'" @click="toggleCatalogHidden('cats', c.c)"><i class="fa-solid" :class="catalogHiddenCat(c.c) ? 'fa-eye-slash' : 'fa-eye'"></i> <span x-text="c.c"></span> <b x-text="c.n"></b></button>
+                                                                                </template>
+                                                                            </div>
+                                                                            <div class="o-separator">إخفاء منتجات بعينها</div>
+                                                                            <input class="o-input mb-1" x-model="catSearch" placeholder="ابحث باسم المنتج أو الكود..." data-catalog-search>
+                                                                            <div class="small text-muted" x-show="!catSearch && !catalogHidden.items.length">لا توجد منتجات مخفية. ابحث عن منتج لإخفائه.</div>
+                                                                            <div class="small text-muted" x-show="!catSearch && catalogHidden.items.length">المنتجات المخفية:</div>
+                                                                            <template x-for="p in catalogSearchResults" :key="p.Code">
+                                                                                <label class="d-flex align-items-center gap-2 py-1 border-bottom small" data-catalog-item>
+                                                                                    <input type="checkbox" class="o-check" :checked="!catalogHiddenItem(p.Code)" @change="toggleCatalogHidden('items', p.Code)">
+                                                                                    <span class="flex-1" :class="catalogHiddenItem(p.Code) ? 'text-muted text-decoration-line-through' : ''" x-text="p.Product_Name"></span>
+                                                                                    <span class="text-muted ltr" x-text="p.Code"></span>
+                                                                                    <span class="badge badge-secondary" x-show="catalogHiddenCat(p.Category || 'صنف عام')">قسمه مخفي</span>
+                                                                                </label>
+                                                                            </template>
                                                                         </div>
                                                                     </template>
                                                                     <template x-if="feat(f.key) && f.extra === 'display'">
@@ -1899,8 +1917,14 @@
                                                     </div>
                                                     <div class="o-inner-group cols-2">
                                                         <div>
-                                                            <div class="o-field-row"><label class="o-field-label">الكود / الباركود</label>
-                                                                <div class="o-field-value d-flex gap-1"><input class="o-input ltr" :class="!forms.product.Code ? 'o-required' : ''" x-model="forms.product.Code" @change="checkExistingProduct()" :readonly="forms.product._editing"><button class="btn btn-light btn-icon" x-show="!forms.product._editing" @click="openScanner(code => { forms.product.Code = code; checkExistingProduct(); })"><i class="fa-solid fa-barcode"></i></button></div>
+                                                            <div class="o-field-row"><label class="o-field-label">الكود</label>
+                                                                <div class="o-field-value d-flex gap-1"><input class="o-input ltr" :class="!forms.product.Code ? 'o-required' : ''" x-model="forms.product.Code" @input="onProductCodeInput()" @change="checkExistingProduct()" :readonly="forms.product._editing" data-product-code><button type="button" class="btn btn-light btn-icon" x-show="!forms.product._editing" @click="regenProductCode()" title="كود تلقائي جديد"><i class="fa-solid fa-rotate"></i></button></div>
+                                                            </div>
+                                                            <div class="o-field-row"><label class="o-field-label">الباركود</label>
+                                                                <div class="o-field-value d-flex gap-1"><input class="o-input ltr" x-model="forms.product.Barcode" @input="forms.product._autoBarcode = false" @change="checkExistingBarcode()" placeholder="يُولَّد تلقائياً" data-product-barcode><button type="button" class="btn btn-light btn-icon" @click="forms.product.Barcode = autoBarcode(forms.product.Code); forms.product._autoBarcode = true" title="باركود تلقائي من الكود"><i class="fa-solid fa-wand-magic-sparkles"></i></button><button type="button" class="btn btn-light btn-icon" @click="openScanner(code => { forms.product.Barcode = code; forms.product._autoBarcode = false; checkExistingBarcode(); })" title="مسح باركود المصنع"><i class="fa-solid fa-barcode"></i></button></div>
+                                                            </div>
+                                                            <div class="o-field-row" x-show="feat('catalog') && forms.product._editing"><label class="o-field-label">يظهر في الكتالوج</label>
+                                                                <div class="o-field-value"><label class="o-toggle"><input type="checkbox" :checked="!catalogHiddenItem(forms.product.Code)" @change="toggleCatalogHidden('items', forms.product.Code)" data-product-catalog><span></span></label></div>
                                                             </div>
                                                             <div class="o-field-row"><label class="o-field-label">التصنيف</label>
                                                                 <div class="o-field-value"><input class="o-input" list="dl-categories" x-model="forms.product.Category"></div>

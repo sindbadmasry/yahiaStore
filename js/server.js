@@ -735,8 +735,10 @@
 
         // ---------------- inventory
         saveProduct(d, B) {
-            const code = String(d.Code === undefined ? '' : d.Code).trim();
-            if (!code || !d.Product_Name) return fail('الكود والاسم مطلوبان');
+            let code = String(d.Code === undefined ? '' : d.Code).trim();
+            if (!code) { let max = 1000; cache.Inventory.forEach(i => { const c = String(i.Code || ''); if (/^\d{1,7}$/.test(c)) max = Math.max(max, Number(c)); }); code = String(max + 1); }
+            if (!d.Product_Name) return fail('اسم المنتج مطلوب');
+            if (/[\/]/.test(code) || code.length > 64) return fail('الكود لا يقبل الشرطة المائلة /');
             const exists = byKey('Inventory', 'Code', code);
             const rec = {
                 Code: code, Product_Name: String(d.Product_Name).trim(), Category: d.Category || 'صنف عام',
@@ -746,6 +748,13 @@
             if (d.Wholesale_Price !== undefined) rec.Wholesale_Price = num(d.Wholesale_Price);
             if (d.Parent !== undefined) rec.Parent = String(d.Parent || '').trim();
             if (d.Attrs !== undefined) rec.Attrs = String(d.Attrs || '').trim();
+            if (d.Barcode !== undefined) {
+                const bc = String(d.Barcode || '').trim();
+                if (bc.length > 64) return fail('الباركود طويل جداً');
+                const clash = bc && find('Inventory', i => String(i.Code) !== code && (String(i.Code) === bc || String(i.Barcode || '') === bc));
+                if (clash) return fail('الباركود ' + bc + ' مستخدم للمنتج ' + clash.Product_Name);
+                rec.Barcode = bc;
+            }
             if (d.Image !== undefined) {
                 const img = String(d.Image || '');
                 if (img && (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(img) || img.length > 90000)) return fail('صورة المنتج غير صالحة أو حجمها كبير');

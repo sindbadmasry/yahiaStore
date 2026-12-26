@@ -179,7 +179,7 @@ window.RegistryMixin = {
             {
                 id: 'inventory.products', app: 'inventory', title: 'المنتجات', views: ['kanban', 'list'], defaultView: 'list',
                 records: () => app.data.Inventory || [],
-                searchFields: ['Product_Name', 'Code', 'Category'],
+                searchFields: ['Product_Name', 'Code', 'Barcode', 'Category'],
                 defaultSort: { key: 'Product_Name', dir: 'asc' },
                 filters: [
                     { id: 'short', label: 'النواقص', group: 'stock', fn: r => app.isShort(r) },
@@ -218,7 +218,7 @@ window.RegistryMixin = {
             {
                 id: 'inventory.reorder', app: 'inventory', title: 'إعادة الطلب', views: ['list', 'kanban'],
                 records: () => (app.data.Inventory || []).filter(i => app.isShort(i)),
-                searchFields: ['Product_Name', 'Code', 'Category'],
+                searchFields: ['Product_Name', 'Code', 'Barcode', 'Category'],
                 defaultSort: { key: 'Stock', dir: 'asc' },
                 groupBys: [{ id: 'category', label: 'التصنيف', fn: r => r.Category || 'غير مصنف' }],
                 columns: [
@@ -395,7 +395,7 @@ window.RegistryMixin = {
             {
                 id: 'shortages.items', app: 'shortages', title: 'أصناف ناقصة', views: ['list', 'kanban'],
                 records: () => (app.data.Inventory || []).filter(i => app.isShort(i)),
-                searchFields: ['Product_Name', 'Code', 'Category'],
+                searchFields: ['Product_Name', 'Code', 'Barcode', 'Category'],
                 defaultSort: { key: 'Stock', dir: 'asc' },
                 filters: [
                     { id: 'out', label: 'نفد', group: 's', fn: r => U.num(r.Stock) <= 0 },

@@ -1267,3 +1267,4 @@ button.o-tag.active { background: var(--o-action-light); border-color: var(--o-a
 .maint-quick .mq-cost { flex: 1 1 90px; max-width: 140px; font-weight: 700; }
 .maint-quick .mq-paid { flex: 1 1 130px; width: auto; }
 .maint-quick .btn { flex: 0 0 auto; }
+.o-chip.is-off { opacity: .6; text-decoration: line-through; }

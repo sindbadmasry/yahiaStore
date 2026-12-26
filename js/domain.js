@@ -91,6 +91,7 @@
             if (invIndexCache.v !== this.dataVersion) {
                 const map = new Map();
                 (this.data.Inventory || []).forEach(i => map.set(String(i.Code), i));
+                (this.data.Inventory || []).forEach(i => { const b = String(i.Barcode || '').trim(); if (b && !map.has(b)) map.set(b, i); });
                 invIndexCache = { v: this.dataVersion, map };
             }
             return invIndexCache.map.get(String(code));
@@ -100,8 +101,25 @@
         get productCategories() {
             return U.uniq(['صنف عام', 'هاتف جديد', 'هاتف مستعمل', ...(this.data.Inventory || []).map(i => i.Category).filter(Boolean)]);
         },
+        /** Next free product code: one past the largest short numeric code (from 1001). */
+        nextProductCode() {
+            let max = 1000;
+            (this.data.Inventory || []).forEach(i => { const c = String(i.Code || ''); if (/^\d{1,7}$/.test(c)) max = Math.max(max, Number(c)); });
+            return String(max + 1);
+        },
+        /** An in-store EAN-13 barcode (prefix 200) made from the code; codes that are not numbers keep the code itself. */
+        autoBarcode(code) {
+            const c = String(code || '').trim();
+            if (!/^\d{1,9}$/.test(c)) return c;
+            const b = '200' + c.padStart(9, '0');
+            const sum = b.split('').reduce((t, d, i) => t + Number(d) * (i % 2 ? 3 : 1), 0);
+            return b + ((10 - (sum % 10)) % 10);
+        },
+        regenProductCode() { const f = this.forms.product; if (!f || f._editing) return; const auto = !f.Barcode || f.Barcode === this.autoBarcode(f.Code); f.Code = this.nextProductCode(); if (auto) f.Barcode = this.autoBarcode(f.Code); },
+        onProductCodeInput() { const f = this.forms.product; if (f && !f._editing && f._autoBarcode) f.Barcode = this.autoBarcode(f.Code); },
         _productDraft(rec, category) {
-            const d = rec ? { ...rec } : { Category: category || 'صنف عام', Code: '', Product_Name: '', Cost_Price: '', Selling_Price: '', Stock: 1, Min_Stock: 1 };
+            const d = rec ? { ...rec } : { Category: category || 'صنف عام', Code: this.nextProductCode(), Product_Name: '', Cost_Price: '', Selling_Price: '', Stock: 1, Min_Stock: 1 };
+            if (!rec) { d.Barcode = this.autoBarcode(d.Code); d._autoBarcode = true; } else d.Barcode = rec.Barcode || '';
             d._key = rec ? rec.Code : null;
             d._editing = !!rec;
             const x = rec ? this.productExtra(rec.Code) : null;
@@ -124,6 +142,18 @@
                 this.current.key = existing.Code;
                 this.showToast('تم جلب بيانات المنتج الموجود مسبقاً للتعديل', 'warning');
             }
+        },
+        /** A scanned or typed barcode that belongs to a product already in stock opens that product instead. */
+        checkExistingBarcode() {
+            const f = this.forms.product, bc = String((f && f.Barcode) || '').trim();
+            if (!f || !bc) return;
+            const other = this.invByCode(bc);
+            if (!other || other.Code === f.Code) return;
+            if (f._editing) return this.showToast('هذا الباركود مستخدم للمنتج ' + other.Product_Name, 'warning');
+            this.forms.product = this._productDraft(other);
+            this.formOrig.product = U.clone(this.forms.product);
+            this.current.key = other.Code;
+            this.showToast('هذا الباركود لمنتج موجود: تم فتحه للتعديل', 'warning');
         },
         async pickProductImage(ev) {
             const file = ev.target.files && ev.target.files[0];
@@ -222,7 +252,7 @@
         get filteredInventoryPOS() {
             const q = U.norm(this.pos.search.trim());
             return (this.data.Inventory || []).filter(item => {
-                const matchSearch = !q || U.norm(item.Product_Name).includes(q) || String(item.Code || '').includes(this.pos.search.trim());
+                const matchSearch = !q || U.norm(item.Product_Name).includes(q) || String(item.Code || '').includes(this.pos.search.trim()) || String(item.Barcode || '').includes(this.pos.search.trim());
                 const matchCat = this.pos.category === 'all' || (item.Category || 'صنف عام') === this.pos.category;
                 return matchSearch && matchCat;
             }).slice(0, 300);
