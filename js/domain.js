@@ -603,6 +603,14 @@
                 x.total += U.num(i.Total); x.paid += U.num(i.Paid); x.debt += this.contractRemaining(i); x.contracts++;
                 if (!x.phone && i.Phone) x.phone = i.Phone;
             });
+            (this.data.Maintenance || []).forEach(m => {
+                if (!m.Collected || !m.Client_Name || !m.Payments_JSON) return;
+                const due = U.num(m.Due), atDelivery = U.num(m.Paid_Amount) - U.num(m.Deposit) - U.num(m.Collected_Now);
+                if (atDelivery <= 0.005) return;
+                const x = get(m.Client_Name);
+                x.total += atDelivery; x.paid += atDelivery - due; x.debt += due;
+                if (!x.phone && m.Phone_Number) x.phone = m.Phone_Number;
+            });
             (this.data.Returns || []).forEach(r => {
                 if (!r.Customer || r.Customer === 'عميل نقدي' || !map.has(r.Customer)) return;
                 const x = map.get(r.Customer);
@@ -713,7 +721,12 @@
             });
             (this.data.SupplierPayments || []).forEach(p => out.push({ _k: 'sp' + p._i, date: p.Date, journal: 'المشتريات', label: 'سداد مورد - ' + (p.Supplier_Name || p.Supplier_ID || ''), method: p.Method === 'Wallet' ? 'محفظة' : 'نقدية', debit: 0, credit: U.num(p.Amount), user: p.User || '', Store: p.Store }));
             (this.data.CustPayments || []).forEach(p => out.push({ _k: 'cp' + p._i, date: p.Date, journal: 'تحصيلات العملاء', label: 'تحصيل من ' + (p.Customer || '') + (p.Doc_No ? ' (' + p.Doc_No + ')' : ''), method: p.Method === 'Wallet' ? 'محفظة' : 'نقدية', debit: U.num(p.Amount), credit: 0, user: p.User || '', Store: p.Store }));
-            (this.data.Maintenance || []).forEach(m => { if (m.Collected && U.num(m.Paid_Amount)) out.push({ _k: 'm' + m._i, date: m.Collected_Date || m.Date, journal: 'الصيانة', label: 'إصلاح ' + (m.Phone_Type || '') + ' - ' + (m.Client_Name || ''), method: m.Pay_Method === 'Wallet' ? 'محفظة' : 'نقدية', debit: U.num(m.Paid_Amount), credit: 0, user: m.Collected_By || '', Store: m.Collected_Store }); });
+            (this.data.Maintenance || []).forEach(m => {
+                const pays = this.maintPays(m);
+                if (!m.Payments_JSON) { if (m.Collected && U.num(m.Paid_Amount)) out.push({ _k: 'm' + m._i, date: m.Collected_Date || m.Date, journal: 'الصيانة', label: 'إصلاح ' + (m.Phone_Type || '') + ' - ' + (m.Client_Name || ''), method: m.Pay_Method === 'Wallet' ? 'محفظة' : 'نقدية', debit: U.num(m.Paid_Amount), credit: 0, user: m.Collected_By || '', Store: m.Collected_Store }); return; }
+                pays.forEach(p => { if (U.num(p.amount)) out.push({ _k: 'mp' + p.key, date: p.date, journal: 'الصيانة', label: (p.kind === 'deposit' ? 'عربون إصلاح ' : p.kind === 'later' ? 'متبقي إصلاح ' : 'إصلاح ') + (m.Phone_Type || '') + ' - ' + (m.Client_Name || ''), method: p.method === 'Wallet' ? 'محفظة' : 'نقدية', debit: U.num(p.amount), credit: 0, user: p.user || '', Store: p.store, src: { form: 'maintenance', rec: m } }); });
+                this.maintParts(m).forEach(x => { const v = U.num(x.cost) * U.num(x.qty); if (x.external && v && (x.paid === 'Cash' || x.paid === 'Wallet')) out.push({ _k: 'mx' + x.key, date: x.date, journal: 'الصيانة', label: 'قطعة خارجية ' + (x.name || '') + ' - ' + (m.Phone_Type || ''), method: x.paid === 'Wallet' ? 'محفظة' : 'نقدية', debit: 0, credit: v, user: x.user || '', Store: x.store, src: { form: 'maintenance', rec: m } }); });
+            });
             (this.data.CashAdjustments || []).forEach(a => out.push({ _k: 'ca' + a._i, date: a.Date, journal: 'الخزينة', label: a.Note || 'تسوية الدرج', method: 'نقدية', debit: Math.max(0, U.num(a.Diff)), credit: Math.max(0, -U.num(a.Diff)), user: a.User || '', Store: a.Store }));
             (this.data.InstPayments || []).forEach(p => out.push({ _k: 'ip' + p._i, date: p.Date, journal: 'الأقساط', label: 'تحصيل قسط - عقد ' + (p.Contract_ID || '') + ' - ' + (p.Customer || ''), method: p.Method === 'Wallet' ? 'محفظة' : 'نقدية', debit: U.num(p.Amount), credit: 0, user: p.User || '', Store: p.Store }));
             return out;

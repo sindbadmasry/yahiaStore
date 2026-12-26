@@ -23,6 +23,7 @@
             A('1590', 'مجمع إهلاك الأصول الثابتة', 'asset', { control: true, contra: true }),
             A('2010', 'الموردون', 'liability', { control: true }),
             A('2050', 'شيكات صادرة (أوراق دفع)', 'liability', { control: true }),
+            A('2060', 'عربون عملاء الصيانة (مقدم)', 'liability', { control: true }),
             A('2100', 'ضريبة القيمة المضافة — مخرجات', 'liability', { control: true }),
             A('2900', 'قروض وأرصدة دائنة أخرى', 'liability'),
             A('3010', 'رأس المال والأرصدة الافتتاحية', 'equity'),
