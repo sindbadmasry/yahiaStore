@@ -2,7 +2,7 @@
    Core: state, embedded server bridge (Firebase), auth, live sync,
    navigation (with browser/Android back support), dialogs, notifications.
    ===================================================================== */
-const APP_VERSION = '9.0.5';
+const APP_VERSION = '9.0.6';
 let fitRuns = 0;
 const EMPTY_DATA = () => { const d = { VoidedSales: [] }; Server.TABLES.forEach(t => { d[t] = []; }); return d; };
 

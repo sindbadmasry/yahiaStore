@@ -70,7 +70,7 @@
         { key: 'offline', sec: 'ops', icon: 'fa-plane-slash', title: 'العمل بدون إنترنت (طابور المزامنة)', desc: 'البيع والعمليات تعمل دائماً بدون إنترنت؛ هذه الخاصية تعرض طابور العمليات المحفوظة على الجهاز وحالة رفعها، وتميّز الفواتير المسجلة دون اتصال.' },
         { key: 'auto_backup', sec: 'ops', icon: 'fa-clock-rotate-left', title: 'نسخ احتياطي يومي تلقائي', desc: 'نسخة كاملة يومياً على جهاز المدير مع الاحتفاظ بآخر النسخ، وتنزيلها أو استعادتها بضغطة.', extra: 'backups', opts: [N('keep', 'عدد النسخ المحفوظة', 7), C('download', 'تنزيل ملف النسخة تلقائياً كل يوم', false)] },
         { key: 'daily_report', sec: 'ops', icon: 'fa-paper-plane', title: 'تقرير يومي على واتساب', desc: 'ملخص اليوم (مبيعات، أرباح، مصروفات، صيانة، محافظ، نقدية الدرج، المتأخرات) جاهز للإرسال لرقم المالك بضغطة، مع تنبيه في موعده.', extra: 'report', opts: [{ k: 'phone', label: 'رقم واتساب المالك', type: 'tel', def: '' }, N('hour', 'موعد التقرير (الساعة 0-23)', 22), C('profit', 'تضمين الأرباح', true)] },
-        { key: 'catalog', sec: 'ops', icon: 'fa-store', title: 'كتالوج أونلاين', desc: 'صفحة عامة بأسماء المنتجات وأسعارها وتوفرها فقط (بدون التكلفة أو الكميات) للمشاركة مع العملاء، مع طلب عبر واتساب.', extra: 'catalog', opts: [{ k: 'phone', label: 'رقم واتساب الطلبات', type: 'tel', def: '' }, C('show_out', 'إظهار الأصناف غير المتوفرة', true), T('note', 'رسالة أعلى الكتالوج', '')] },
+        { key: 'catalog', sec: 'ops', icon: 'fa-store', title: 'كتالوج أونلاين', desc: 'صفحة عامة بأسماء المنتجات وأسعارها وتوفرها فقط (بدون التكلفة أو الكميات) للمشاركة مع العملاء، مع طلب عبر واتساب.', extra: 'catalog', opts: [{ k: 'phone', label: 'رقم واتساب الطلبات', type: 'tel', def: '' }, C('show_out', 'إظهار الأصناف غير المتوفرة', true), C('auto', 'تحديث الكتالوج تلقائياً عند تغيّر المخزون أو الأسعار', true), T('note', 'رسالة أعلى الكتالوج', '')] },
         { key: 'display', sec: 'ops', icon: 'fa-display', title: 'شاشة العميل', desc: 'شاشة ثانية مواجهة للعميل تعرض الأصناف والخصومات والإجمالي لحظياً أثناء البيع، ثم رسالة شكر.', extra: 'display' },
         { key: 'eta', sec: 'ops', icon: 'fa-file-invoice', title: 'الفاتورة والإيصال الإلكتروني (مصلحة الضرائب)', desc: 'يحتاج تسجيلاً رسمياً في منظومة الفاتورة الإلكترونية وشهادة توقيع إلكتروني وخادماً وسيطاً للتوقيع والإرسال، لذلك لا يمكن تفعيله من داخل التطبيق وحده.', disabled: true },
         // ---- existing apps
@@ -592,17 +592,61 @@
             return b.replace(/\/*$/, '/');
         },
         get catalogUrl() { return this.publicBase + 'catalog.html'; },
+        /** Categories and products the administrator keeps out of the public catalog. */
+        get catalogHidden() {
+            const h = this.cfg('catalog_hidden', {}) || {};
+            return { cats: Array.isArray(h.cats) ? h.cats : [], items: Array.isArray(h.items) ? h.items.map(String) : [] };
+        },
+        catalogHiddenCat(c) { return this.catalogHidden.cats.includes(c); },
+        catalogHiddenItem(code) { return this.catalogHidden.items.includes(String(code)); },
+        async toggleCatalogHidden(kind, v) {
+            const h = this.catalogHidden, arr = h[kind], k = kind === 'items' ? String(v) : v;
+            const next = Object.assign({}, h, { [kind]: arr.includes(k) ? arr.filter(x => x !== k) : arr.concat([k]) });
+            await this.setCfg('catalog_hidden', next, arr.includes(k) ? 'سيظهر في الكتالوج' : 'تم الإخفاء من الكتالوج');
+        },
+        catSearch: '',
+        get catalogCategories() {
+            const n = {}; (this.data.Inventory || []).forEach(i => { const c = i.Category || 'صنف عام'; n[c] = (n[c] || 0) + 1; });
+            return Object.keys(n).sort().map(c => ({ c, n: n[c] }));
+        },
+        get catalogSearchResults() {
+            const q = U.norm(this.catSearch.trim());
+            const list = (this.data.Inventory || []).filter(i => i.Product_Name);
+            if (!q) return list.filter(i => this.catalogHiddenItem(i.Code)).slice(0, 50);
+            return list.filter(i => U.norm(i.Product_Name + ' ' + i.Code).includes(q)).slice(0, 30);
+        },
         get catalogItems() {
-            const showOut = !!this.fo('catalog', 'show_out');
-            return (this.data.Inventory || []).filter(i => i.Product_Name && (showOut || U.num(i.Stock) > 0) && U.num(i.Selling_Price) > 0)
+            const showOut = !!this.fo('catalog', 'show_out'), h = this.catalogHidden;
+            return (this.data.Inventory || []).filter(i => i.Product_Name && (showOut || U.num(i.Stock) > 0) && U.num(i.Selling_Price) > 0 && !h.cats.includes(i.Category || 'صنف عام') && !h.items.includes(String(i.Code)))
                 .map(i => ({ n: i.Product_Name, p: U.num(i.Selling_Price), c: i.Category || 'صنف عام', a: U.num(i.Stock) > 0, g: i.Parent || '' }));
         },
-        async publishCatalog() {
-            const items = this.catalogItems;
-            if (!items.length) return this.showToast('لا توجد منتجات بأسعار للنشر', 'warning');
-            const res = await this.callApi('publishCatalog', { items, phone: this.fo('catalog', 'phone') || '', note: this.fo('catalog', 'note') || '' });
-            if (res && res.success) { this.showToast('تم نشر الكتالوج (' + res.count + ' صنف)'); localStorage.setItem('2m_catalog_at', new Date().toISOString()); }
-            else this.showToast((res && res.error) || 'تعذر النشر', 'error');
+        get catalogSig() {
+            const s = JSON.stringify([this.catalogItems, this.fo('catalog', 'phone') || '', this.fo('catalog', 'note') || '']);
+            let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+            return s.length + ':' + h;
+        },
+        catalogAt: localStorage.getItem('2m_catalog_at') || '',
+        async publishCatalog(silent) {
+            const items = this.catalogItems, sig = this.catalogSig;
+            if (!items.length) { if (!silent) this.showToast('لا توجد منتجات بأسعار للنشر', 'warning'); return; }
+            const payload = { items, phone: this.fo('catalog', 'phone') || '', note: this.fo('catalog', 'note') || '' };
+            let res;
+            if (silent) { try { res = await Server.call('publishCatalog', U.clean(payload), this.apiCtx); } catch (e) { res = null; } }
+            else res = await this.callApi('publishCatalog', payload);
+            if (res && res.success) {
+                if (!silent) this.showToast('تم نشر الكتالوج (' + res.count + ' صنف)');
+                this.catalogAt = new Date().toISOString();
+                localStorage.setItem('2m_catalog_at', this.catalogAt); localStorage.setItem('2m_catalog_sig', sig);
+            } else if (!silent) this.showToast((res && res.error) || 'تعذر النشر', 'error');
+        },
+        /** Automatic catalog: an administrator's device republishes about a minute after products, prices or stock change. */
+        autoCatalogTick() {
+            if (!this.isLoggedIn || !this.isAdmin || !this.isOnline || this.loadingData || this.loading) return;
+            if (!this.feat('catalog') || !this.fo('catalog', 'auto')) return;
+            const sig = this.catalogSig;
+            if (sig === localStorage.getItem('2m_catalog_sig')) { this._catPending = null; return; }
+            if (this._catPending !== sig) { this._catPending = sig; this._catSince = Date.now(); return; }
+            if (Date.now() - this._catSince >= 50000) { this._catPending = null; this.publishCatalog(true); }
         },
         copyText(t, msg) {
             const done = () => this.showToast(msg || 'تم النسخ');
@@ -655,6 +699,7 @@
             const tick = () => { if (this.isLoggedIn && !this.loadingData) this.runAutoBackup(); };
             setTimeout(tick, 20000);
             setInterval(tick, 15 * 60 * 1000);
+            setInterval(() => this.autoCatalogTick(), window.__catalogTickMs || 20000);
         }
     };
 })();
