@@ -2,7 +2,7 @@
    Core: state, embedded server bridge (Firebase), auth, live sync,
    navigation (with browser/Android back support), dialogs, notifications.
    ===================================================================== */
-const APP_VERSION = '9.0.0';
+const APP_VERSION = '9.0.1';
 let fitRuns = 0;
 const EMPTY_DATA = () => { const d = { VoidedSales: [] }; Server.TABLES.forEach(t => { d[t] = []; }); return d; };
 
@@ -32,6 +32,9 @@ window.CoreMixin = {
     dialog: null,          // name of the open dialog (single slot)
     confirmState: { message: '', onConfirm: null, danger: true },
     userMenuOpen: false,
+    payMore: false,
+    editTotal: false,
+    totalDraft: '',
     navMoreFrom: 999,
     navMoreOpen: false,
     /** Odoo-style overflow: top-bar sections that do not fit go to a "+" dropdown. */
