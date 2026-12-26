@@ -434,7 +434,7 @@
         openLabels(products) {
             const list = (products || []).filter(Boolean).slice(0, 200);
             if (!list.length) return this.showToast('لا توجد منتجات للطباعة', 'warning');
-            this.labelForm = { items: list.map(p => ({ code: String(p.Code), name: p.Product_Name, price: U.num(p.Selling_Price), copies: 1 })), showPrice: true, showName: true, size: '50x25' };
+            this.labelForm = { items: list.map(p => ({ code: String(p.Barcode || p.Code), name: p.Product_Name, price: U.num(p.Selling_Price), copies: 1 })), showPrice: true, showName: true, size: '50x25' };
             this.openDialog('labels');
         },
         get labelSheet() {
