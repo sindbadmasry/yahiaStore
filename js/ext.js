@@ -139,7 +139,7 @@
             this.maintTarget = r;
             const price = r.Warranty_Of ? U.num(r.Final_Cost) : (r.Final_Cost || r.Expected_Cost || '');
             const rest = Math.max(0, Math.round((U.num(price) - U.sum(this.maintPays(r), p => p.amount)) * 100) / 100);
-            this.maintForm = { status: status || this.maintStatus(r), finalCost: price, note: '', technician: r.Technician || '', notify: true, collect: rest, method: 'Cash', walletName: '', dueTo: false };
+            this.maintForm = { status: status || this.maintStatus(r), finalCost: price, note: '', technician: r.Technician || '', notify: true, collect: rest, method: 'Cash', walletName: '', dueTo: false, refund: true, refundMethod: 'Cash' };
             this.openDialog('maintStatus');
         },
         async submitMaintStatus() {
@@ -151,6 +151,10 @@
                 if (this.maintDueAfter < -0.005) return this.showToast('المحصّل أكبر من تكلفة الإصلاح', 'error');
                 if (this.maintDueAfter > 0.005 && !f.dueTo) return this.showToast('حصّل المبلغ كاملاً أو فعّل «الباقي آجل على حساب العميل»', 'error');
                 Object.assign(payload, { collectAmount: f.collect === '' ? 0 : f.collect, collectMethod: f.method, walletName: f.walletName, dueTo: f.dueTo ? 'account' : '' });
+            }
+            if (this.maintRefunding && f.refund) {
+                if (f.refundMethod === 'Wallet' && !f.walletName) return this.showToast('اختر المحفظة', 'error');
+                Object.assign(payload, { refund: true, refundMethod: f.refundMethod, walletName: f.walletName });
             }
             const res = await this.callApi('updateMaintenance', payload);
             if (res && res.success) {
@@ -843,6 +847,7 @@
         maintBalance(r) {
             if (!r) return 0;
             if (r.Collected) return Math.max(0, U.num(r.Due));
+            if (/ملغي/.test(r.Status || '')) return 0;
             const price = r.Warranty_Of ? U.num(r.Final_Cost) : U.num(r.Final_Cost || r.Expected_Cost);
             return Math.max(0, Math.round((price - U.sum(this.maintPays(r), p => p.amount)) * 100) / 100);
         },
@@ -883,7 +888,9 @@
                 submit: d => this.apiWrite('maintPayment', Object.assign({ id: r.ID }, d), 'تم تسجيل المبلغ')
             });
         },
-        maintPayKind(p) { return p.kind === 'deposit' ? 'عربون' : p.kind === 'later' ? 'تحصيل متبقي' : 'عند التسليم'; },
+        maintHeld(r) { return Math.round(U.sum(this.maintPays(r), p => p.amount) * 100) / 100; },
+        get maintRefunding() { return !!(this.maintTarget && this.maintForm.status === 'ملغي' && !this.maintTarget.Collected && this.maintHeld(this.maintTarget) > 0); },
+        maintPayKind(p) { return p.kind === 'refund' ? 'رد عربون' : p.kind === 'deposit' ? 'عربون' : p.kind === 'later' ? 'تحصيل متبقي' : 'عند التسليم'; },
         get maintDueAfter() {
             const r = this.maintTarget, f = this.maintForm;
             if (!r || !this.maintCollecting) return 0;

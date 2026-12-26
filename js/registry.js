@@ -318,7 +318,7 @@ window.RegistryMixin = {
                     { id: 'done', label: 'تم التسليم', group: 's', fn: r => app.maintStageIndex(r) === 4 }
                 ],
                 groupBys: [
-                    { id: 'status', label: 'الحالة', fn: r => app.MAINT_STAGES[app.maintStageIndex(r)], order: app.MAINT_STAGES },
+                    { id: 'status', label: 'الحالة', fn: r => (/ملغي/.test(r.Status || '') ? 'ملغي' : app.MAINT_STAGES[app.maintStageIndex(r)]), order: app.MAINT_STAGES.concat(['ملغي']) },
                     { id: 'model', label: 'الموديل', fn: r => r.Phone_Type || 'غير محدد' },
                     { id: 'day', label: 'تاريخ الاستلام', fn: r => U.toDayKey(r.Date) || 'غير محدد', sortDesc: true }
                 ],
