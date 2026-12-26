@@ -138,6 +138,8 @@
         pagePrev() { if (this.cs.page > 0) this.cs.page--; },
 
         // ---------- Columns ----------
+        /** Index of the first column a phone shows: grouped rows put their label there too. */
+        mobileFirstCol(a) { const i = this.visibleColumns(a).findIndex(c => c.mobile !== false); return i < 0 ? 0 : i; },
         visibleColumns(a) {
             return (a.columns || []).filter(c => (!c.admin || this.isAdmin) && (!c.cost || this.seeCost) && (!c.feature || this.feat(c.feature)));
         },

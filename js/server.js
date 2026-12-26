@@ -828,6 +828,19 @@
             if (!m) return fail('طلب الصيانة غير موجود');
             const rec = {};
             if (d.status && /تسليم|Delivered/i.test(d.status) && !m.Collected) { const deny = denyPerm(c, 'maint_collect'); if (deny) return deny; }
+            // cancelled: the deposit can be given back to the customer
+            if (d.status === 'ملغي' && d.refund && !m.Collected) {
+                const pays = list(m.Payments_JSON), held = round2(pays.reduce((t, p) => t + num(p.amount), 0));
+                if (held <= 0) return fail('لا يوجد عربون لرده');
+                const deny = denyPerm(c, 'maint_collect'); if (deny) return deny;
+                const lk = lockedFail(); if (lk) return lk;
+                const method = d.refundMethod === 'Wallet' ? 'Wallet' : 'Cash';
+                if (method === 'Wallet') { if (!d.walletName) return fail('حدد المحفظة'); if (!walletAllowed(c, d.walletName)) return fail('غير مسموح لك بالعمل على المحفظة ' + d.walletName); B.wallet(d.walletName, OUT, held, 'رد عربون صيانة ' + id, 'maintenance'); }
+                else B.cash(-held);
+                pays.push({ key: newId('MPay'), date: B.t, amount: -held, method, wallet: method === 'Wallet' ? d.walletName : '', kind: 'refund', user: B.ctx.user, store: B.ctx.store });
+                Object.assign(rec, { Payments_JSON: JSON.stringify(pays), Deposit: 0, Refunded: held });
+                B.add('MaintLog', { Time: B.t, Maint_Key: id, Status: '', Note: 'رد العربون ' + held + (method === 'Wallet' ? ' (محفظة ' + d.walletName + ')' : ' (نقدي)'), User: B.ctx.user });
+            }
             // delivery: the repair price is earned now; what was not paid (deposits + paid now) can go on the customer's account
             if (d.status && /تسليم|Delivered/i.test(d.status) && !m.Collected) {
                 const price = round2(d.finalCost !== undefined && d.finalCost !== '' ? d.finalCost : (m.Warranty_Of ? 0 : (m.Final_Cost || m.Expected_Cost)));
@@ -1342,7 +1355,7 @@
             if (method === 'Wallet') B.wallet(d.walletName, IN, amount, (kind === 'deposit' ? 'عربون صيانة ' : 'تحصيل صيانة ') + m.ID, 'maintenance'); else B.cash(amount);
             pays.push({ key: newId('MPay'), date: B.t, amount, method, wallet: method === 'Wallet' ? d.walletName : '', kind, user: B.ctx.user, store: B.ctx.store, note: String(d.note || '') });
             rec.Payments_JSON = JSON.stringify(pays);
-            if (kind === 'deposit') rec.Deposit = round2(pays.filter(p => p.kind === 'deposit').reduce((t, p) => t + num(p.amount), 0));
+            if (kind === 'deposit') rec.Deposit = round2(pays.filter(p => p.kind === 'deposit' || p.kind === 'refund').reduce((t, p) => t + num(p.amount), 0));
             B.set('Maintenance', m.ID, rec);
             B.add('MaintLog', { Time: B.t, Maint_Key: m.ID, Status: '', Note: (kind === 'deposit' ? 'عربون ' : 'تحصيل المتبقي ') + amount + (method === 'Wallet' ? ' (محفظة ' + d.walletName + ')' : ' (نقدي)'), User: B.ctx.user });
             return {};

@@ -109,7 +109,8 @@ window.AccountingMixin = (function () {
                 pays.forEach(p => {
                     const a = U.num(p.amount);
                     if (!a || p.kind === 'delivery') return;
-                    if (p.kind === 'deposit') mv('MD' + p.key, p.date, 'الصيانة', m.ID, 'عربون إصلاح ' + who, [dr(pay(p.method, p.wallet), a), cr('2060', a)]);
+                    if (p.kind === 'refund') mv('MR' + p.key, p.date, 'الصيانة', m.ID, 'رد عربون إصلاح ' + who, [dr('2060', -a), cr(pay(p.method, p.wallet), -a)]);
+                    else if (p.kind === 'deposit') mv('MD' + p.key, p.date, 'الصيانة', m.ID, 'عربون إصلاح ' + who, [dr(pay(p.method, p.wallet), a), cr('2060', a)]);
                     else mv('ML' + p.key, p.date, 'الصيانة', m.ID, 'تحصيل متبقي إصلاح ' + who, [dr(pay(p.method, p.wallet), a), cr('1100', a)]);
                 });
                 if (m.Collected && P) {
