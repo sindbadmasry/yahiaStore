@@ -139,7 +139,7 @@
 
         // ---------- Columns ----------
         visibleColumns(a) {
-            return (a.columns || []).filter(c => (!c.admin || this.isAdmin));
+            return (a.columns || []).filter(c => (!c.admin || this.isAdmin) && (!c.cost || this.seeCost) && (!c.feature || this.feat(c.feature)));
         },
         cellValue(col, r) { if (!r) return ''; try { return col.value ? col.value(r) : r[col.key]; } catch (e) { return ''; } },
         /** Guarded kanban field accessor (Alpine may re-evaluate a card during teardown). */

@@ -3,7 +3,7 @@
    - index.html / navigations: network-first, fallback to cache (so updates arrive).
    - Firebase (Auth / Firestore) & non-GET requests: never cached here;
      Firestore keeps its own offline copy in IndexedDB. */
-const CACHE_NAME = 'step-v8.6.0';
+const CACHE_NAME = 'step-v9.0.0';
 const APP_SHELL = [
   './',
   './index.html',
@@ -13,6 +13,7 @@ const APP_SHELL = [
   './css/odoo.css',
   './js/firebase-config.js',
   './js/util.js',
+  './js/pricing.js',
   './js/server.js',
   './js/core.js',
   './js/engine.js',
@@ -23,6 +24,8 @@ const APP_SHELL = [
   './js/coa.js',
   './js/accounting.js',
   './js/reports.js',
+  './js/features.js',
+  './js/modules.js',
   './js/registry.js',
   './js/main.js',
   './vendor/alpine.min.js',
@@ -30,6 +33,10 @@ const APP_SHELL = [
   './vendor/firebase/firebase-auth-compat.js',
   './vendor/firebase/firebase-firestore-compat.js',
   './vendor/html5-qrcode.min.js',
+  './vendor/qrcode.js',
+  './track.html',
+  './catalog.html',
+  './display.html',
   './vendor/fontawesome/css/all.min.css',
   './vendor/fontawesome/webfonts/fa-solid-900.woff2',
   './vendor/fontawesome/webfonts/fa-regular-400.woff2',
@@ -61,10 +68,13 @@ self.addEventListener('fetch', event => {
   if (url.origin !== self.location.origin) return; // Firebase and other origins: straight to network
 
   if (req.mode === 'navigate' || url.pathname.endsWith('/') || url.pathname.endsWith('/index.html')) {
+    // each page keeps its own copy (the public tracking / catalog / display pages are not the app)
+    const page = url.pathname.split('/').pop();
+    const key = !page || page === 'index.html' ? './index.html' : './' + page;
     event.respondWith(
       fetch(req)
-        .then(res => { const copy = res.clone(); caches.open(CACHE_NAME).then(c => c.put('./index.html', copy)); return res; })
-        .catch(() => caches.match('./index.html'))
+        .then(res => { if (res.ok) { const copy = res.clone(); caches.open(CACHE_NAME).then(c => c.put(key, copy)); } return res; })
+        .catch(() => caches.match(key, { ignoreSearch: true }).then(r => r || caches.match('./index.html')))
     );
     return;
   }

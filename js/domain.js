@@ -208,8 +208,8 @@
         // POS
         // =================================================================
         cart: [],
-        pos: { category: 'all', search: '', selected: -1, mode: 'qty', buffer: '', screen: 'products', mobileView: 'products', lastOrder: null, exchangeCredit: 0 },
-        checkout: { customer: '', type: 'Cash', paid: '', walletName: '', updateCashOrWallet: true, months: 1, downpaymentType: 'Cash', interestRate: 0, installmentDurationType: 'Monthly', previewInstAmount: 0, discount: 0, payments: [] },
+        pos: { category: 'all', search: '', selected: -1, mode: 'qty', buffer: '', screen: 'products', mobileView: 'products', lastOrder: null, exchangeCredit: 0, priceList: 'retail' },
+        checkout: { customer: '', type: 'Cash', paid: '', walletName: '', updateCashOrWallet: true, months: 1, downpaymentType: 'Cash', interestRate: 0, installmentDurationType: 'Monthly', previewInstAmount: 0, discount: 0, payments: [], coupon: '', redeemPoints: 0 },
         openPos(replace = false) { this.pos.screen = 'products'; this._pushNav({ screen: 'pos', app: 'pos', stack: [] }, replace); },
         get posCategories() { return U.uniq((this.data.Inventory || []).map(i => i.Category || 'صنف عام')); },
         get filteredInventoryPOS() {
@@ -221,10 +221,13 @@
             }).slice(0, 300);
         },
         get cartGross() { return this.cart.reduce((sum, item) => sum + (U.num(item.price) * U.num(item.qty)), 0); },
-        get cartLineDisc() { return this.cart.reduce((sum, item) => sum + U.num(item.disc), 0); },
-        get cartDiscount() { return this.cartLineDisc + U.num(this.checkout.discount); },
+        /** Line discounts: typed on the line + automatic promotions. */
+        get cartLineDisc() { const p = this.cartPromo; return this.cart.reduce((sum, item, i) => sum + U.num(item.disc) + (p && p.lines[i] ? p.lines[i].disc : 0), 0); },
+        /** Every discount: lines, invoice, order promotion, coupon and loyalty points. */
+        get cartDiscount() { const p = this.cartPromo; return Math.round((this.cartLineDisc + U.num(this.checkout.discount) + (p ? p.order : 0) + this.couponDisc + this.pointsDisc) * 100) / 100; },
         get cartTotal() { return Math.max(0, Math.round((this.cartGross - this.cartDiscount) * 100) / 100); },
-        lineTotal(l) { return U.num(l.price) * U.num(l.qty) - U.num(l.disc); },
+        linePromo(l, i) { const p = this.cartPromo; if (!p) return null; const k = i === undefined ? this.cart.indexOf(l) : i; return p.lines[k] && p.lines[k].disc ? p.lines[k] : null; },
+        lineTotal(l, i) { const pr = this.linePromo(l, i); return U.num(l.price) * U.num(l.qty) - U.num(l.disc) - (pr ? pr.disc : 0); },
         setInvDiscountPct(p) { this.checkout.discount = Math.round((this.cartGross - this.cartLineDisc) * p) / 100; this.syncPaid(); },
         syncPaid() {
             const c = this.checkout;
@@ -251,7 +254,8 @@
                 this.cart[idx].qty++;
                 this.pos.selected = idx;
             } else {
-                const line = { code: item.Code, name: item.Product_Name, price: item.Selling_Price, qty: 1, max: avail };
+                const price = this.itemPrice(item);
+                const line = { code: item.Code, name: item.Product_Name, price, listPrice: price, qty: 1, max: avail };
                 if (tracked) { line.tracked = true; line.serial = ''; line.warrantyMonths = this.warrantyMonths(item.Code); }
                 this.cart.push(line);
                 this.pos.selected = this.cart.length - 1;
@@ -302,7 +306,9 @@
         openCheckoutModal() {
             this.cart = this.cart.filter(l => U.num(l.qty) > 0);
             if (!this.cart.length) return;
-            this.checkout = { customer: this.checkout.customer || '', type: 'Cash', paid: 0, walletName: '', updateCashOrWallet: true, months: 1, downpaymentType: 'Cash', interestRate: 0, installmentDurationType: 'Monthly', previewInstAmount: 0, discount: 0, payments: [] };
+            this.checkout = { customer: this.checkout.customer || '', type: 'Cash', paid: 0, walletName: '', updateCashOrWallet: true, months: 1, downpaymentType: 'Cash', interestRate: 0, installmentDurationType: 'Monthly', previewInstAmount: 0, discount: 0, payments: [], coupon: '', redeemPoints: 0 };
+            this.couponInput = '';
+            this.onCheckoutCustomer();
             this.checkout.paid = this.cartTotal;
             this.pos.screen = 'payment';
         },
@@ -349,20 +355,39 @@
                 const newDebt = (cust ? cust.debt : 0) + (this.cartTotal - U.num(c.paid));
                 if (limit > 0 && newDebt > limit) {
                     const msg = 'مديونية العميل ستصبح ' + U.money(newDebt) + ' وتتجاوز حد الائتمان ' + U.money(limit);
+                    if (!this.isAdmin && this.feat('approvals') && this.fo('approvals', 'credit_limit')) {
+                        if (!(await this.approveHere('تجاوز حد ائتمان ' + c.customer + ': ' + msg))) return;
+                        this._creditOk = true;
+                        return this.confirmSale().finally(() => { this._creditOk = false; });
+                    }
                     if (!this.isAdmin) return this.showToast(msg + ' — يلزم موافقة المدير', 'error');
                     return this.showConfirm(msg + '. اعتماد البيع رغم ذلك؟', () => { this._creditOk = true; this.confirmSale().finally(() => { this._creditOk = false; }); });
                 }
             }
-            const payload = { items: this.cart.map(l => { const o = { code: l.code, name: l.name, price: l.price, qty: l.qty, max: l.max, disc: U.num(l.disc) }; if (l.tracked) { o.serial = l.serial; o.warrantyMonths = l.warrantyMonths; } return o; }), total: this.cartTotal, checkoutDetails: c, override: !!this._stockOk };
+            if (U.num(c.redeemPoints) > 0 && U.num(c.redeemPoints) > this.maxRedeem) return this.showToast('أقصى نقاط يمكن استبدالها ' + this.maxRedeem, 'error');
+            const promo = this.cartPromo;
+            const payload = {
+                items: this.cart.map((l, i) => {
+                    const o = { code: l.code, name: l.name, price: l.price, qty: l.qty, max: l.max, disc: U.num(l.disc) };
+                    if (l.tracked) { o.serial = l.serial; o.warrantyMonths = l.warrantyMonths; }
+                    if (promo && promo.lines[i] && promo.lines[i].disc) { o.promoDisc = promo.lines[i].disc; o.promo = promo.lines[i].promo; }
+                    if (l.listPrice !== undefined) o.listPrice = l.listPrice;
+                    return o;
+                }),
+                total: this.cartTotal, override: !!this._stockOk,
+                checkoutDetails: Object.assign({}, c, { promoOrder: promo ? promo.order : 0, couponDisc: this.couponDisc, redeemPoints: this.pointsDisc ? Math.floor(U.num(c.redeemPoints)) : 0, coupon: this.couponDisc ? c.coupon : '', priceList: this.feat('pricelists') && this.pos.priceList !== 'retail' ? this.pos.priceList : '' })
+            };
             const res = await this.callApi('processSale', payload);
             if (res && !res.success && res.stock && this.isAdmin && !this._stockOk) {
                 return this.showConfirm(res.error + '. البيع رغم ذلك (يصبح الرصيد بالسالب)؟', () => { this._stockOk = true; this.confirmSale().finally(() => { this._stockOk = false; }); });
             }
             if (res && res.success) {
-                this.pos.lastOrder = { lines: U.clone(this.cart), total: this.cartTotal, discount: this.cartDiscount, checkout: U.clone(c), date: new Date().toISOString(), ref: res.docNo || res.invoiceId || res.id || '', offline: !!res.queued, exchangeCredit: U.num(this.pos.exchangeCredit) };
+                this.pos.lastOrder = { lines: this.cart.map((l, i) => Object.assign(U.clone(l), { promoDisc: (this.linePromo(l, i) || {}).disc || 0, promoName: (this.linePromo(l, i) || {}).name || '' })), total: this.cartTotal, discount: this.cartDiscount, checkout: U.clone(c), date: new Date().toISOString(), ref: res.docNo || res.invoiceId || res.id || '', offline: !!res.queued, exchangeCredit: U.num(this.pos.exchangeCredit), earned: U.num(res.earned), approved: res.approved || '', coupon: this.couponDisc ? { code: c.coupon, value: this.couponDisc } : null, points: this.pointsDisc ? { n: Math.floor(U.num(c.redeemPoints)), value: this.pointsDisc } : null, orderPromo: promo && promo.order ? { name: promo.orderName, value: promo.order } : null, priceList: this.feat('pricelists') && this.pos.priceList !== 'retail' ? this.priceListName(this.pos.priceList) : '' };
                 this.cart = []; this.pos.selected = -1; this.pos.exchangeCredit = 0;
-                this.checkout.customer = ''; this.checkout.discount = 0; this.checkout.payments = [];
+                this.checkout.customer = ''; this.checkout.discount = 0; this.checkout.payments = []; this.checkout.coupon = ''; this.checkout.redeemPoints = 0;
+                if (this.pos.priceList !== 'retail') this.pos.priceList = 'retail';
                 this.pos.screen = 'receipt';
+                this.broadcastDisplay();
                 { this.showToast('تم اعتماد الفاتورة بنجاح'); this.fetchData(); }
             } else this.showToast((res && res.error) || 'حدث خطأ غير متوقع أثناء إتمام العملية', 'error');
         },
@@ -371,7 +396,7 @@
         // =================================================================
         // Maintenance
         // =================================================================
-        _maintenanceDraft() { return { _key: null, Client_Name: '', Phone_Number: '', Phone_Type: '', Issue: '', Expected_Cost: '' }; },
+        _maintenanceDraft() { return { _key: null, Client_Name: '', Phone_Number: '', Phone_Type: '', Issue: '', Expected_Cost: '', Warranty_Of: '' }; },
         openMaintenance(r) { this.openForm('maintenance', r, { _key: this.recKey('maintenance', r) }); },
         newMaintenance() { this.openForm('maintenance', null, this._maintenanceDraft()); },
         maintStatus(r) { return r.Status || r.status || 'تم الاستلام'; },
@@ -383,8 +408,12 @@
         async saveNewMaintenance() {
             const f = this.forms.maintenance;
             if (!f.Client_Name || !f.Phone_Type || !f.Issue) return this.showToast('اسم العميل والموديل ووصف العطل حقول إلزامية', 'error');
-            const ok = await this.apiWrite('saveMaintenance', f, 'تم استلام الجهاز بنجاح وفتح كارت صيانة', 'خطأ أثناء الحفظ');
-            if (ok) { this.formOrig.maintenance = U.clone(f); this.goBack(); }
+            const res = await this.callApi('saveMaintenance', f);
+            if (!(res && res.success)) return this.showToast((res && res.error) || 'خطأ أثناء الحفظ', 'error');
+            this.showToast(f.Warranty_Of ? 'تم استلام الجهاز بضمان الإصلاح' : 'تم استلام الجهاز بنجاح وفتح كارت صيانة');
+            this.formOrig.maintenance = U.clone(f); this.goBack();
+            // repair tracking: offer to send the customer the public status link
+            if (res.token && f.Phone_Number) setTimeout(() => this.showConfirm('إرسال رابط متابعة حالة الجهاز للعميل على واتساب؟', () => this.shareTracking({ ID: res.id, Track_Token: res.token, Client_Name: f.Client_Name, Phone_Type: f.Phone_Type, Phone_Number: f.Phone_Number }), false), 450);
         },
 
         // =================================================================
@@ -547,7 +576,7 @@
                 x.total -= U.num(r.Total);
                 if (r.Refund_Method === 'Debt') x.debt = Math.max(0, x.debt - U.num(r.Total));
             });
-            (this.data.CustPayments || []).forEach(p => { if (map.has(p.Customer)) { const x = map.get(p.Customer); x.paid += U.num(p.Amount); x.debt = Math.max(0, x.debt - U.num(p.Amount)); } });
+            (this.data.CustPayments || []).concat(this.custSettlements).forEach(p => { if (map.has(p.Customer)) { const x = map.get(p.Customer); x.paid += U.num(p.Amount); x.debt = Math.max(0, x.debt - U.num(p.Amount)); } });
             map.forEach(x => { x.limit = this.creditLimit(x.name); x.overLimit = x.limit > 0 && x.debt > x.limit; });
             return Array.from(map.values());
         },

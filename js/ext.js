@@ -165,14 +165,21 @@
         userForm: { username: '', password: '', role: 'worker', store: MAIN_STORE, active: true, _editing: false, _self: false },
         get usersList() {
             return (this.data.Users || []).map((u, i) => ({
-                _k: u._id || i, name: u.Username || '—', role: u.Role || '', store: u.Store || '', active: u.Active !== false, self: u._id === this.user.uid
+                _k: u._id || i, name: u.Username || '—', role: u.Role || '', store: u.Store || '', active: u.Active !== false, self: u._id === this.user.uid,
+                perms: u.Perms ? Object.assign(this.permDefaults(), U.parseJSON(u.Perms, {}) || {}) : null
             }));
         },
         openUserDialog(u) {
+            const perms = Object.assign(this.permDefaults(), (u && u.perms) || {});
+            perms.wallet_list = [].concat(U.parseJSON(perms.wallet_list, []) || []);
             this.userForm = u
-                ? { username: u.name, password: '', role: u.role === 'admin' ? 'admin' : 'worker', store: u.store || MAIN_STORE, active: u.active, _editing: true, _self: u.self }
-                : { username: '', password: '', role: 'worker', store: this.currentStore, active: true, _editing: false, _self: false };
+                ? { username: u.name, password: '', role: u.role === 'admin' ? 'admin' : 'worker', store: u.store || MAIN_STORE, active: u.active, _editing: true, _self: u.self, perms }
+                : { username: '', password: '', role: 'worker', store: this.currentStore, active: true, _editing: false, _self: false, perms };
             this.openDialog('user');
+        },
+        toggleUserWallet(name) {
+            const l = this.userForm.perms.wallet_list, i = l.indexOf(name);
+            if (i >= 0) l.splice(i, 1); else l.push(name);
         },
         async saveUser() {
             const f = this.userForm;
@@ -181,6 +188,7 @@
             if (f._editing && f.password && f.password.length < 6) return this.showToast('كلمة المرور 6 أحرف على الأقل', 'error');
             const action = f._editing ? 'updateUser' : 'addUser';
             const payload = f._editing ? { username: f.username, role: f.role, store: f.store, active: f.active, password: (f._self && f.password) || undefined } : { username: f.username, password: f.password, role: f.role, store: f.store };
+            if (this.feat('perms') && f.role !== 'admin') payload.perms = U.clone(f.perms);
             const res = await this.callApi(action, payload);
             if (res && res.success) {
                 this.closeDialog();
@@ -194,7 +202,14 @@
                 saveNewInstallmentContract: 'عقد تقسيط', savePurchaseInvoice: 'فاتورة مشتريات', processReturn: 'مرتجع', addUser: 'إضافة مستخدم',
                 updateUser: 'تعديل مستخدم', addSerials: 'إضافة سيريالات', saveStockCount: 'جرد', openShift: 'فتح وردية', closeShift: 'إغلاق وردية',
                 setConfig: 'إعداد', stockTransfer: 'تحويل مخزون', saveSupplier: 'حفظ مورد', paySupplier: 'سداد مورد',
-                saveCustomer: 'حفظ عميل', setup: 'إعداد النظام', restore: 'استعادة نسخة'
+                saveCustomer: 'حفظ عميل', setup: 'إعداد النظام', restore: 'استعادة نسخة',
+                // v9 optional features
+                approval: 'موافقة مدير', verifyApproval: 'موافقة مدير', setApprovalPin: 'ضبط رمز الموافقة', setFeature: 'تشغيل/إيقاف خاصية',
+                saveEmployee: 'حفظ موظف', checkIn: 'تسجيل حضور', checkOut: 'تسجيل انصراف', saveAttendance: 'تعديل حضور', addEmpTx: 'سلفة/مكافأة/خصم', paySalary: 'صرف راتب',
+                savePO: 'أمر شراء', setPOStatus: 'حالة أمر شراء', receivePO: 'استلام أمر شراء', createVariants: 'إنشاء متغيرات', savePromotion: 'حفظ عرض', saveCoupon: 'حفظ كوبون',
+                adjustPoints: 'تسوية نقاط', updateContractInfo: 'ملف عقد تقسيط', addAttachment: 'رفع مستند', applyLateFees: 'غرامات تأخير', markReminded: 'تذكير قسط', enableTracking: 'رابط تتبع',
+                saveBankAccount: 'حساب بنكي', bankTransaction: 'حركة بنكية', reconcileBank: 'تسوية بنكية', saveCheque: 'تسجيل شيك', setChequeStatus: 'حالة شيك',
+                closeYear: 'إقفال سنة مالية', reopenYear: 'إعادة فتح سنة', saveAsset: 'أصل ثابت', disposeAsset: 'استبعاد أصل', publishCatalog: 'نشر الكتالوج'
             })[a] || a;
         },
 
@@ -505,6 +520,7 @@
             });
             (this.data.Returns || []).filter(r => r.Customer === name).forEach(r => rows.push({ date: r.Date, label: 'مرتجع ' + (r.Invoice_ID || '') + ' (' + (REFUND_LABELS[r.Refund_Method] || r.Refund_Method) + ')', debit: r.Refund_Method === 'Debt' ? 0 : U.num(r.Total), credit: U.num(r.Total) }));
             (this.data.CustPayments || []).filter(p => p.Customer === name).forEach(p => rows.push({ date: p.Date, label: 'تحصيل ' + (p.Doc_No || p.ID) + (p.Method === 'Wallet' ? ' (محفظة)' : ' (نقدي)'), debit: 0, credit: U.num(p.Amount) }));
+            this.custSettlements.filter(p => p.Customer === name).forEach(p => rows.push({ date: p.Date, label: p.label, debit: 0, credit: U.num(p.Amount) }));
             rows.sort((a, b) => new Date(a.date) - new Date(b.date));
             let bal = 0; rows.forEach(r => { bal += r.debit - r.credit; r.balance = bal; });
             return { name, rows, balance: bal, phone: this.customerPhone(name) };
@@ -626,11 +642,13 @@
             else this.showToast((res && res.error) || 'تعذر التسجيل', 'error');
         },
         custForm: { name: '', phone: '', editing: false },
-        openCustomerDialog(c) { this.custForm = c ? { name: c.name, phone: c.phone || '', editing: true } : { name: '', phone: '', editing: false }; this.openDialog('customerEdit'); },
+        openCustomerDialog(c) { this.custForm = c ? { name: c.name, phone: c.phone || '', editing: true, priceList: this.customerPriceList(c.name) } : { name: '', phone: '', editing: false, priceList: '' }; this.openDialog('customerEdit'); },
         async saveCustomerDialog() {
             const f = this.custForm;
             if (!f.name.trim()) return this.showToast('اسم العميل مطلوب', 'error');
-            const res = await this.callApi('saveCustomer', f);
+            const payload = Object.assign({}, f);
+            if (!this.feat('pricelists')) delete payload.priceList;
+            const res = await this.callApi('saveCustomer', payload);
             if (res && res.success) { this.closeDialog(); this.showToast(f.editing ? 'تم تحديث بيانات العميل' : 'تمت إضافة العميل'); }
             else this.showToast((res && res.error) || 'تعذر الحفظ', 'error');
         },
@@ -644,6 +662,7 @@
                 case 'return': return (this.data.Returns || []).find(r => r.ID == k) || null;
                 case 'count': return (this.data.StockCounts || []).find(r => r.ID == k) || null;
                 case 'transfer': return (this.data.Transfers || []).find(r => r.ID == k) || null;
+                case 'po': return (this.data.PurchaseOrders || []).find(r => r.ID == k) || null;
             }
             return null;
         },
@@ -652,6 +671,7 @@
                 case 'return': return entry.key ? 'مرتجع ' + entry.key : 'مرتجع جديد';
                 case 'count': return entry.key ? 'جرد ' + entry.key : 'جرد جديد';
                 case 'transfer': return entry.key ? 'تحويل ' + entry.key : 'تحويل جديد';
+                case 'po': { const p = entry.key ? (this.data.PurchaseOrders || []).find(x => x.ID === entry.key) : null; return entry.key ? 'أمر شراء ' + ((p && p.Doc_No) || entry.key) : 'أمر شراء جديد'; }
             }
             return '';
         },

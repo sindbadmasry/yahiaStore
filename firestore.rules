@@ -101,5 +101,50 @@ service cloud.firestore {
       allow read, create, update: if active() && (table in ['Maintenance', 'Customers', 'Installments', 'Suppliers', 'Serials',
                                                            'Shifts', 'BranchStock', 'ProductExtras', 'Shortages']);
     }
+
+    // ---------------------------------------------------------------- optional features (v9, Settings › Features)
+
+    // Administrators only: staff files, salaries, purchase orders, banks and fixed assets.
+    match /{table}/{id} {
+      allow read, create, update: if admin() && (table in ['Employees', 'EmpTx', 'Payslips', 'PurchaseOrders', 'BankAccounts', 'BankTx', 'Assets']);
+    }
+
+    // Attendance: each employee checks themself in and out; administrators correct any day.
+    match /Attendance/{id} {
+      allow read: if active();
+      allow create, update: if admin() || (active() && request.resource.data.User == get(userDoc()).data.Username);
+    }
+
+    // Promotions and cheques: read by all staff (point of sale, customer balances), kept by administrators.
+    match /{table}/{id} {
+      allow read: if active() && (table in ['Promotions', 'Cheques']);
+      allow create, update: if admin() && (table in ['Promotions', 'Cheques']);
+    }
+
+    // Coupons: a sale only counts its use.
+    match /Coupons/{id} {
+      allow read: if active();
+      allow create: if admin();
+      allow update: if admin() || (active() && changes(['Used']));
+    }
+
+    // Loyalty points and contract documents: ledgers appended by staff, corrected by administrators.
+    match /{table}/{id} {
+      allow read, create: if active() && (table in ['Loyalty', 'Attachments']);
+      allow update: if admin() && (table in ['Loyalty', 'Attachments']);
+    }
+
+    // Public repair tracking: a customer opens one card by its secret link; nobody can list them.
+    match /Track/{token} {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if active();
+    }
+
+    // Public catalog (prices only, published by an administrator).
+    match /Catalog/{id} {
+      allow read: if true;
+      allow create, update: if admin();
+    }
   }
 }

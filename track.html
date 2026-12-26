@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#714B67">
+    <meta name="robots" content="noindex">
+    <title>متابعة حالة الجهاز</title>
+    <link rel="icon" href="icon-192.png">
+    <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
+    <style>
+        @font-face { font-family: 'Cairo'; font-display: swap; font-weight: 400; src: url(vendor/fonts/cairo-arabic-400-normal.woff2) format('woff2'); unicode-range: U+0600-06FF, U+0750-077F, U+FB50-FDFF, U+FE70-FEFC; }
+        @font-face { font-family: 'Cairo'; font-display: swap; font-weight: 700; src: url(vendor/fonts/cairo-arabic-700-normal.woff2) format('woff2'); unicode-range: U+0600-06FF, U+0750-077F, U+FB50-FDFF, U+FE70-FEFC; }
+        @font-face { font-family: 'Cairo'; font-display: swap; font-weight: 400; src: url(vendor/fonts/cairo-latin-400-normal.woff2) format('woff2'); unicode-range: U+0000-00FF, U+2000-206F; }
+        @font-face { font-family: 'Cairo'; font-display: swap; font-weight: 700; src: url(vendor/fonts/cairo-latin-700-normal.woff2) format('woff2'); unicode-range: U+0000-00FF, U+2000-206F; }
+        :root { --brand: #714B67; --brand-light: #f3eef2; --action: #017E84; --ok: #28a745; --bad: #d44c59; --muted: #6b7280; --text: #374151; --head: #111827; --bg: #f6f3f6; --card: #fff; --line: #eceef0; }
+        @media (prefers-color-scheme: dark) { :root { --brand-light: #3a2f38; --muted: #9aa1b1; --text: #d3d6de; --head: #f1f2f5; --bg: #1b1d26; --card: #262a36; --line: #313644; --brand: #a07595; --action: #3bc0c6; } }
+        * { box-sizing: border-box; }
+        body { margin: 0; min-height: 100vh; font-family: 'Cairo', system-ui, sans-serif; background: var(--bg); color: var(--text); display: flex; justify-content: center; padding: 20px 14px calc(20px + env(safe-area-inset-bottom)); }
+        main { width: 100%; max-width: 520px; }
+        .shop { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; color: var(--head); }
+        .shop .logo { width: 44px; height: 44px; border-radius: 12px; background: var(--brand); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 18px; }
+        .shop b { font-size: 18px; display: block; }
+        .shop small { color: var(--muted); }
+        .card { background: var(--card); border-radius: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); padding: 18px; margin-bottom: 12px; }
+        h1 { font-size: 22px; margin: 0 0 2px; color: var(--head); }
+        .ref { color: var(--muted); font-size: 13px; direction: ltr; unicode-bidi: embed; }
+        .status { margin: 16px 0 6px; padding: 14px; border-radius: 12px; background: var(--brand-light); text-align: center; }
+        .status .big { font-size: 22px; font-weight: 700; color: var(--brand); }
+        .status.done { background: #d4edda; } .status.done .big { color: #1e7b34; }
+        .status.ready { background: #d1ecf1; } .status.ready .big { color: #0c6576; }
+        .status.cancel { background: #f8d7da; } .status.cancel .big { color: #8b1f2a; }
+        @media (prefers-color-scheme: dark) { .status.done { background: #1f3b2a; } .status.done .big { color: #7fd49b; } .status.ready { background: #1d3a44; } .status.ready .big { color: #7fd0e0; } .status.cancel { background: #4a2429; } .status.cancel .big { color: #f2a0a8; } }
+        .steps { list-style: none; margin: 16px 0 0; padding: 0; position: relative; }
+        .steps li { position: relative; display: flex; align-items: center; gap: 12px; padding: 0 0 18px; color: var(--muted); }
+        .steps li:last-child { padding-bottom: 0; }
+        .steps li::before { content: ''; position: absolute; inset-inline-start: 13px; top: 28px; bottom: 0; width: 2px; background: var(--line); }
+        .steps li:last-child::before { display: none; }
+        .steps .dot { position: relative; z-index: 1; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--line); color: var(--muted); font-size: 13px; flex: 0 0 auto; }
+        .steps li.done { color: var(--text); } .steps li.done .dot { background: var(--ok); color: #fff; } .steps li.done::before { background: var(--ok); }
+        .steps li.current { color: var(--head); font-weight: 700; } .steps li.current .dot { background: var(--brand); color: #fff; box-shadow: 0 0 0 5px var(--brand-light); }
+        .steps small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+        .row { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+        .row:last-child { border-bottom: 0; }
+        .row span:first-child { color: var(--muted); }
+        .row b { color: var(--head); }
+        .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; background: #d4edda; color: #1e7b34; font-size: 12px; font-weight: 700; }
+        .actions { display: flex; gap: 8px; }
+        .btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; border-radius: 10px; border: 0; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
+        .btn.wa { background: #25d366; color: #fff; } .btn.call { background: var(--card); color: var(--head); border: 1px solid var(--line); }
+        .msg { text-align: center; padding: 40px 18px; color: var(--muted); }
+        .msg i { font-size: 38px; display: block; margin-bottom: 10px; opacity: .6; }
+        .foot { text-align: center; color: var(--muted); font-size: 12px; margin-top: 14px; }
+        .spin { animation: spin 1s linear infinite; } @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+    <main id="app">
+        <div class="card msg"><i class="fa-solid fa-circle-notch spin"></i>جاري تحميل حالة الجهاز...</div>
+    </main>
+    <script src="vendor/firebase/firebase-app-compat.js"></script>
+    <script src="vendor/firebase/firebase-firestore-compat.js"></script>
+    <script src="js/firebase-config.js"></script>
+    <script>
+    (function () {
+        'use strict';
+        const STAGES = ['تم الاستلام', 'جاري الفحص', 'جاري الإصلاح', 'جاهز للتسليم', 'تم التسليم'];
+        const ICONS = ['fa-inbox', 'fa-magnifying-glass', 'fa-screwdriver-wrench', 'fa-circle-check', 'fa-handshake'];
+        const $app = document.getElementById('app');
+        const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+        const money = n => (Math.round(Number(n || 0) * 100) / 100).toLocaleString('ar-EG') + ' ج.م';
+        const when = t => { const d = new Date(t); return isNaN(d) ? '' : d.toLocaleString('ar-EG', { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' }); };
+        const phoneIntl = p => { const d = String(p || '').replace(/\D/g, ''); return d.startsWith('0') ? '2' + d : d; };
+        const message = (icon, text) => { $app.innerHTML = '<div class="card msg"><i class="fa-solid ' + icon + '"></i>' + esc(text) + '</div>'; };
+
+        const token = new URLSearchParams(location.search).get('t') || '';
+        if (!/^[a-z0-9]{12,64}$/i.test(token)) return message('fa-link-slash', 'الرابط غير صحيح. اطلب من المحل إرسال رابط المتابعة مرة أخرى.');
+        if (!window.firebase || !window.FIREBASE_CONFIG) return message('fa-plug-circle-xmark', 'تعذر تحميل الصفحة. تأكد من الاتصال بالإنترنت ثم أعد المحاولة.');
+
+        const app = firebase.initializeApp(window.FIREBASE_CONFIG, 'track');
+        const db = app.firestore();
+        const emu = localStorage.getItem('fb_emulator');
+        if (emu) db.useEmulator(emu, 8080);
+
+        function render(d) {
+            const stage = Math.max(0, Math.min(4, Number(d.Stage) || 0));
+            const cancel = !!d.Cancelled;
+            const cls = cancel ? 'cancel' : stage === 4 ? 'done' : stage === 3 ? 'ready' : '';
+            const hist = Array.isArray(d.History) ? d.History.slice() : [];
+            const at = s => { const h = hist.filter(x => x && x.s === s).pop(); return h ? when(h.t) : ''; };
+            document.title = (d.Device || 'جهازك') + ' — ' + (d.Status || '');
+            let html = '<div class="shop"><span class="logo">' + esc(String(d.Shop || '2M').trim().slice(0, 2)) + '</span><div><b>' + esc(d.Shop || '') + '</b><small>متابعة حالة الصيانة</small></div></div>';
+            html += '<div class="card"><h1>' + esc(d.Device || 'جهازك') + '</h1><div class="ref">#' + esc(d.Ref || '') + '</div>';
+            html += '<div class="status ' + cls + '"><div class="big"><i class="fa-solid ' + (cancel ? 'fa-ban' : ICONS[stage]) + '"></i> ' + esc(d.Status || STAGES[stage]) + '</div>';
+            html += '<div style="font-size:13px;margin-top:4px">' + (cancel ? 'تم إلغاء طلب الصيانة — تواصل مع المحل للتفاصيل' : stage === 3 ? 'جهازك جاهز! يمكنك المرور لاستلامه' : stage === 4 ? 'تم تسليم الجهاز. شكراً لثقتك' : 'نعمل على جهازك الآن، وسيتحدث هذا الرابط تلقائياً') + '</div></div>';
+            if (!cancel) {
+                html += '<ol class="steps">';
+                STAGES.forEach((s, i) => {
+                    const c = i < stage ? 'done' : i === stage ? (stage === 4 ? 'done' : 'current') : '';
+                    html += '<li class="' + c + '"><span class="dot"><i class="fa-solid ' + (i < stage || stage === 4 ? 'fa-check' : ICONS[i]) + '"></i></span><div>' + esc(s) + (at(s) ? '<small>' + esc(at(s)) + '</small>' : '') + '</div></li>';
+                });
+                html += '</ol>';
+            }
+            html += '</div><div class="card">';
+            if (d.Client) html += '<div class="row"><span>العميل</span><b>' + esc(d.Client) + '</b></div>';
+            if (d.Created) html += '<div class="row"><span>تاريخ الاستلام</span><b>' + esc(when(d.Created)) + '</b></div>';
+            if (d.Warranty) html += '<div class="row"><span>الضمان</span><span class="badge"><i class="fa-solid fa-shield-halved"></i> إصلاح بالضمان — بدون تكلفة</span></div>';
+            else if (d.Cost != null && Number(d.Cost) > 0) html += '<div class="row"><span>' + (stage >= 3 ? 'تكلفة الإصلاح' : 'التكلفة المتوقعة') + '</span><b>' + esc(money(d.Cost)) + '</b></div>';
+            if (d.Updated) html += '<div class="row"><span>آخر تحديث</span><b>' + esc(when(d.Updated)) + '</b></div>';
+            html += '</div>';
+            if (d.Phone) {
+                const txt = encodeURIComponent('استفسار عن جهاز ' + (d.Device || '') + ' — رقم ' + (d.Ref || ''));
+                html += '<div class="actions"><a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/' + esc(phoneIntl(d.Phone)) + '?text=' + txt + '"><i class="fa-brands fa-whatsapp"></i> واتساب</a><a class="btn call" href="tel:' + esc(d.Phone) + '"><i class="fa-solid fa-phone"></i> اتصال</a></div>';
+            }
+            html += '<div class="foot">لا تشارك هذا الرابط إلا مع من تثق به.</div>';
+            $app.innerHTML = html;
+        }
+
+        let got = false;
+        db.collection('Track').doc(token).onSnapshot(snap => {
+            got = true;
+            if (!snap.exists) return message('fa-magnifying-glass', 'لم يتم العثور على طلب الصيانة. ربما انتهت صلاحية الرابط.');
+            render(snap.data());
+        }, err => {
+            console.warn(err);
+            if (!got) message('fa-triangle-exclamation', navigator.onLine ? 'تعذر عرض الحالة الآن. حاول مرة أخرى بعد قليل.' : 'لا يوجد اتصال بالإنترنت.');
+        });
+    })();
+    </script>
+</body>
+</html>

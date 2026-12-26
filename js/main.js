@@ -1,20 +1,24 @@
 /* =====================================================================
    Entry point: composes the mixins into the single Alpine root component.
-   Load order (index.html): util → core → engine → domain → ext → registry → main → alpine
+   Load order (index.html): util → pricing → server → core → engine → domain → ext → wallets → accounting → reports → features → modules → registry → main → alpine
    ===================================================================== */
 function erpApp() {
-    const app = U.compose(window.CoreMixin, window.EngineMixin, window.DomainMixin, window.ExtMixin, window.WalletMixin, window.AccountingMixin, window.ReportsMixin, window.RegistryMixin, {
+    const app = U.compose(window.CoreMixin, window.EngineMixin, window.DomainMixin, window.ExtMixin, window.WalletMixin, window.AccountingMixin, window.ReportsMixin, window.FeaturesMixin, window.ModulesMixin, window.RegistryMixin, {
         U,
         init() {
             this.actions = this.buildActions();
             this.initEngine();
             this.initCore();
+            this.initFeatures();
             this.registerShortcuts();
             this.registerServiceWorker();
+            if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => this.fitMenus());
         },
         registerShortcuts() {
             document.addEventListener('keydown', (e) => {
                 if (e.key === 'Escape') {
+                    if (this.pinAsk.open) { this.cancelPin(); return; }
+                    if (this.alertsOpen) { this.alertsOpen = false; return; }
                     if (this.dialog) { this.dialog === 'scanner' ? this.closeScanner() : this.closeDialog(); return; }
                     if (this.searchPanelOpen) { this.searchPanelOpen = false; return; }
                 }
