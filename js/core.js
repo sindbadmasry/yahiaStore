@@ -32,6 +32,9 @@ window.CoreMixin = {
     dialog: null,          // name of the open dialog (single slot)
     confirmState: { message: '', onConfirm: null, danger: true },
     userMenuOpen: false,
+    payMore: false,
+    editTotal: false,
+    totalDraft: '',
     navMoreFrom: 999,
     navMoreOpen: false,
     /** Odoo-style overflow: top-bar sections that do not fit go to a "+" dropdown. */

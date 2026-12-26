@@ -3151,14 +3151,24 @@
                                         <div class="pos-pay-methods">
                                             <button class="pos-pay-method" :class="checkout.type === 'Cash' ? 'active' : ''" @click="setPayType('Cash')"><i class="fa-solid fa-money-bill-wave"></i> نقدي (كاش)</button>
                                             <button class="pos-pay-method" :class="checkout.type === 'Wallet' ? 'active' : ''" @click="setPayType('Wallet')"><i class="fa-solid fa-mobile-screen-button"></i> محفظة إلكترونية</button>
-                                            <button class="pos-pay-method" :class="checkout.type === 'Credit' ? 'active' : ''" @click="setPayType('Credit')"><i class="fa-solid fa-user-clock"></i> آجل (على الحساب)</button>
-                                            <button class="pos-pay-method" :class="checkout.type === 'Installment' ? 'active' : ''" @click="setPayType('Installment')"><i class="fa-solid fa-calendar-days"></i> تقسيط</button>
-                                            <button class="pos-pay-method" :class="checkout.type === 'Mixed' ? 'active' : ''" @click="setPayType('Mixed')"><i class="fa-solid fa-layer-group"></i> دفع متعدد (كاش + محفظة)</button>
+                                            <button type="button" class="pos-pay-more" x-show="!payMore && !['Credit', 'Installment', 'Mixed'].includes(checkout.type)" @click="payMore = true"><i class="fa-solid fa-ellipsis"></i> المزيد من وسائل الدفع <small>(آجل • تقسيط • دفع متعدد)</small></button>
+                                            <template x-if="payMore || ['Credit', 'Installment', 'Mixed'].includes(checkout.type)">
+                                                <div class="pos-pay-extra">
+                                                <button class="pos-pay-method" :class="checkout.type === 'Credit' ? 'active' : ''" @click="setPayType('Credit')"><i class="fa-solid fa-user-clock"></i> آجل (على الحساب)</button>
+                                                <button class="pos-pay-method" :class="checkout.type === 'Installment' ? 'active' : ''" @click="setPayType('Installment')"><i class="fa-solid fa-calendar-days"></i> تقسيط</button>
+                                                <button class="pos-pay-method" :class="checkout.type === 'Mixed' ? 'active' : ''" @click="setPayType('Mixed')"><i class="fa-solid fa-layer-group"></i> دفع متعدد (كاش + محفظة)</button>
+                                                    <button type="button" class="pos-pay-more" x-show="!['Credit', 'Installment', 'Mixed'].includes(checkout.type)" @click="payMore = false"><i class="fa-solid fa-chevron-up"></i> أقل</button>
+                                                </div>
+                                            </template>
                                         </div>
                                         <div class="o-card o-card-body">
                                             <div class="pos-due">
                                                 <div class="text-muted">المطلوب</div>
-                                                <div class="amount" x-text="U.money(cartTotal)"></div>
+                                                <div class="amount" x-show="!editTotal" @click="startEditTotal()" title="اضغط لتعديل السعر النهائي"><span x-text="U.money(cartTotal)"></span> <i class="fa-solid fa-pen pos-due-edit"></i></div>
+                                                <form class="pos-due-input" x-show="editTotal" x-cloak @submit.prevent="setFinalTotal(totalDraft)">
+                                                    <input type="number" min="0" step="any" inputmode="decimal" class="o-input o-num" x-model="totalDraft" data-final-total @keydown.escape.prevent="editTotal = false" @blur="setFinalTotal(totalDraft)">
+                                                    <small class="text-muted">اكتب السعر النهائي وسيُحسب الخصم تلقائياً</small>
+                                                </form>
                                                 <div class="small text-warning" x-show="cartDiscount > 0" x-text="'بعد خصم ' + U.money(cartDiscount) + ' من ' + U.money(cartGross)"></div>
                                                 <div class="pos-auto-discounts" x-show="(cartPromo && (cartPromo.order || cartPromo.lineTotal)) || couponDisc || pointsDisc || (feat('pricelists') && pos.priceList !== 'retail')">
                                                     <span class="badge badge-info" x-show="feat('pricelists') && pos.priceList !== 'retail'" x-text="'أسعار ' + priceListName(pos.priceList)"></span>

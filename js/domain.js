@@ -235,6 +235,31 @@
         get cartTotal() { return Math.max(0, Math.round((this.cartGross - this.cartDiscount) * 100) / 100); },
         linePromo(l, i) { const p = this.cartPromo; if (!p) return null; const k = i === undefined ? this.cart.indexOf(l) : i; return p.lines[k] && p.lines[k].disc ? p.lines[k] : null; },
         lineTotal(l, i) { const pr = this.linePromo(l, i); return U.num(l.price) * U.num(l.qty) - U.num(l.disc) - (pr ? pr.disc : 0); },
+        startEditTotal() {
+            this.totalDraft = this.cartTotal;
+            this.editTotal = true;
+            this.$nextTick(() => { const el = document.querySelector('[data-final-total]'); if (el) { el.focus(); el.select(); } });
+        },
+        /** Final price typed by the seller: lower → invoice discount; higher (one item) → that item's price. */
+        setFinalTotal(v) {
+            if (!this.editTotal) return;
+            this.editTotal = false;
+            if (v === '' || v === null || v === undefined) return;
+            const target = Math.round(U.num(v) * 100) / 100, cur = this.cartTotal;
+            if (target < 0 || Math.abs(target - cur) < 0.005) return;
+            if (target < cur) {
+                this.checkout.discount = Math.round((U.num(this.checkout.discount) + cur - target) * 100) / 100;
+            } else {
+                const extra = target - cur, inv = U.num(this.checkout.discount);
+                if (extra <= inv + 0.005) this.checkout.discount = Math.round((inv - extra) * 100) / 100;
+                else if (this.cart.length === 1) {
+                    const l = this.cart[0];
+                    this.checkout.discount = 0;
+                    l.price = Math.round((U.num(l.price) + (extra - inv) / Math.max(1, U.num(l.qty))) * 100) / 100;
+                } else return this.showToast('لزيادة السعر عدّل سعر الصنف من الطلب', 'warning');
+            }
+            this.syncPaid();
+        },
         setInvDiscountPct(p) { this.checkout.discount = Math.round((this.cartGross - this.cartLineDisc) * p) / 100; this.syncPaid(); },
         syncPaid() {
             const c = this.checkout;
@@ -313,6 +338,7 @@
         openCheckoutModal() {
             this.cart = this.cart.filter(l => U.num(l.qty) > 0);
             if (!this.cart.length) return;
+            this.payMore = false; this.editTotal = false;
             this.checkout = { customer: this.checkout.customer || '', type: 'Cash', paid: 0, walletName: '', updateCashOrWallet: true, months: 1, downpaymentType: 'Cash', interestRate: 0, installmentDurationType: 'Monthly', previewInstAmount: 0, discount: 0, payments: [], coupon: '', redeemPoints: 0 };
             this.couponInput = '';
             this.onCheckoutCustomer();
