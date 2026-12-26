@@ -26,6 +26,7 @@
     <script src="js/coa.js?v=9.0.0"></script>
     <script src="vendor/qrcode.js?v=9.0.0"></script>
     <script src="js/pricing.js?v=9.0.0"></script>
+    <script src="js/look.js?v=9.0.0"></script>
     <script src="js/server.js?v=9.0.0"></script>
     <script src="js/core.js?v=9.0.0"></script>
     <script src="js/engine.js?v=9.0.0"></script>
@@ -374,8 +375,11 @@
                                     <div class="o-kanban-renderer">
                                         <template x-for="r in processed.rows" :key="rid(r)">
                                             <div class="o-kanban-card" :class="'o-color-' + kb('color', r)" @click="openRecord(r)">
-                                                <template x-if="!!ca.kanban.avatar">
+                                                <template x-if="!!ca.kanban.avatar && !ca.kanban.look">
                                                     <span class="o-avatar lg" :style="'background:' + U.colorFor(kb('avatar', r))" x-text="U.initials(kb('avatar', r))"></span>
+                                                </template>
+                                                <template x-if="!!ca.kanban.look">
+                                                    <span class="o-avatar lg p-look sm" :class="'is-' + Look.of(r).type" :style="Look.of(r).style || ''" x-html="Look.html(r)"></span>
                                                 </template>
                                                 <div class="flex-1">
                                                     <div class="d-flex justify-content-between gap-2">
@@ -509,8 +513,11 @@
                                                                 <div class="small mt-1" x-show="kb('body', r)" x-text="kb('body', r)"></div>
                                                                 <div class="o-kanban-footer">
                                                                     <span class="badge" x-show="!!ca.kanban.badge" :class="(kb('badge', r) || {}).cls" x-text="(kb('badge', r) || {}).text"></span>
-                                                                    <template x-if="!!ca.kanban.avatar">
+                                                                    <template x-if="!!ca.kanban.avatar && !ca.kanban.look">
                                                                         <span class="o-avatar" :style="'background:' + U.colorFor(kb('avatar', r))" x-text="U.initials(kb('avatar', r))"></span>
+                                                                    </template>
+                                                                    <template x-if="!!ca.kanban.look">
+                                                                        <span class="o-avatar p-look xs" :class="'is-' + Look.of(r).type" :style="Look.of(r).style || ''" x-html="Look.html(r)"></span>
                                                                     </template>
                                                                 </div>
                                                             </div>
@@ -1874,6 +1881,13 @@
                                                         <div class="o-stat-button"><i class="fa-solid fa-sack-dollar"></i><div><div class="o-stat-value" x-text="U.money(st.revenue)"></div><div class="o-stat-text">الإيرادات</div></div></div>
                                                         <div class="o-stat-button"><i class="fa-solid fa-coins"></i><div><div class="o-stat-value" x-text="U.money(st.profit)"></div><div class="o-stat-text">الربح</div></div></div>
                                                     </div>
+                                                    <div class="o-form-image">
+                                                        <span class="p-look big" :class="'is-' + Look.of(forms.product).type" :style="Look.of(forms.product).style || ''" x-html="Look.html(forms.product)"></span>
+                                                        <div class="o-form-image-actions" x-show="isAdmin">
+                                                            <label class="btn btn-light btn-sm" :title="forms.product.Image ? 'تغيير الصورة' : 'إضافة صورة للمنتج'"><i class="fa-solid fa-camera"></i><input type="file" accept="image/*" hidden data-product-image @change="pickProductImage($event)"></label>
+                                                            <button type="button" class="btn btn-light btn-sm text-danger" x-show="forms.product.Image" title="حذف الصورة" @click="forms.product.Image = ''"><i class="fa-solid fa-trash"></i></button>
+                                                        </div>
+                                                    </div>
                                                     <div class="o-form-title">
                                                         <label>اسم المنتج</label>
                                                         <input class="o-input" :class="!forms.product.Product_Name ? 'o-required' : ''" x-model="forms.product.Product_Name" placeholder="مثال: سامسونج A15 - 128 جيجا">
@@ -3104,7 +3118,7 @@
                                 <div class="pos-products">
                                     <template x-for="p in filteredInventoryPOS" :key="p.Code">
                                         <button class="pos-product" :class="U.num(p.Stock) <= 0 ? 'out' : ''" @click="addToCart(p)">
-                                            <span class="pos-product-img" :style="'background:' + U.colorFor(p.Category || p.Product_Name)" x-text="U.initials(p.Product_Name)"></span>
+                                            <span class="pos-product-img p-look" :class="'is-' + Look.of(p).type" :style="Look.of(p).style || ''" x-html="Look.html(p)"></span>
                                             <span class="pos-price-tag o-num" x-text="U.money(feat('pricelists') ? itemPrice(p) : p.Selling_Price)"></span>
                                             <span class="pos-product-name" x-text="p.Product_Name"></span>
                                             <span class="pos-product-foot"><span class="text-muted small ltr" x-text="p.Code"></span><span class="badge" :class="U.num(p.Stock) <= 0 ? 'badge-danger' : isShort(p) ? 'badge-warning' : 'badge-success'" x-text="U.num(p.Stock) <= 0 ? 'نفد' : p.Stock"></span></span>

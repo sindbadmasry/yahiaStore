@@ -125,6 +125,13 @@
                 this.showToast('تم جلب بيانات المنتج الموجود مسبقاً للتعديل', 'warning');
             }
         },
+        async pickProductImage(ev) {
+            const file = ev.target.files && ev.target.files[0];
+            ev.target.value = '';
+            if (!file) return;
+            try { this.forms.product.Image = await Look.thumb(file); }
+            catch (e) { this.showToast(e.message || 'تعذر قراءة الصورة', 'error'); }
+        },
         async saveProduct() {
             const f = this.forms.product;
             if (!f.Code || !f.Product_Name || f.Selling_Price === '' || f.Selling_Price == null) return this.showToast('الكود والاسم وسعر البيع حقول إلزامية', 'error');

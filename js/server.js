@@ -258,6 +258,7 @@
             const d = Object.assign({}, data);
             ['password', 'Password', 'current', 'next', 'pin', 'approvalPin'].forEach(k => { if (d[k] !== undefined) d[k] = '***'; });
             if (d.data !== undefined && String(d.data).length > 200) d.data = '[ملف]';
+            if (d.Image) d.Image = '[صورة]';
             let s = ''; try { s = JSON.stringify(d); } catch (e) { s = ''; }
             this.add('Audit', { Time: this.t, User: this.ctx.user, Store: this.ctx.store, Action: action, Details: s.slice(0, 1500) });
         }
@@ -745,6 +746,11 @@
             if (d.Wholesale_Price !== undefined) rec.Wholesale_Price = num(d.Wholesale_Price);
             if (d.Parent !== undefined) rec.Parent = String(d.Parent || '').trim();
             if (d.Attrs !== undefined) rec.Attrs = String(d.Attrs || '').trim();
+            if (d.Image !== undefined) {
+                const img = String(d.Image || '');
+                if (img && (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(img) || img.length > 90000)) return fail('صورة المنتج غير صالحة أو حجمها كبير');
+                rec.Image = img;
+            }
             B.set('Inventory', code, rec);
             if (d.Warranty_Months !== undefined || d.Track_Serial !== undefined) {
                 B.set('ProductExtras', code, { Code: code, Warranty_Months: num(d.Warranty_Months), Track_Serial: !!d.Track_Serial });

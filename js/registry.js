@@ -201,7 +201,7 @@ window.RegistryMixin = {
                 ],
                 rowClass: r => U.num(r.Stock) <= 0 ? 'row-danger' : app.isShort(r) ? 'row-warning' : '',
                 kanban: {
-                    avatar: r => r.Product_Name,
+                    avatar: r => r.Product_Name, look: true,
                     title: r => r.Product_Name,
                     sub: r => (r.Code || '') + ' • ' + (r.Category || ''),
                     amount: r => U.money(r.Selling_Price),

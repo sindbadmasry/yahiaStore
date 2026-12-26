@@ -14,6 +14,7 @@ const APP_SHELL = [
   './js/firebase-config.js',
   './js/util.js',
   './js/pricing.js',
+  './js/look.js',
   './js/server.js',
   './js/core.js',
   './js/engine.js',
