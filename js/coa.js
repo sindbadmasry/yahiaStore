@@ -30,11 +30,20 @@
             A('4900', 'إيرادات أخرى', 'income'),
             A('5010', 'تكلفة البضاعة المباعة', 'expense', { control: true }),
             A('5020', 'تكلفة قطع غيار الصيانة', 'expense', { control: true }),
-            A('5100', 'المصروفات التشغيلية', 'expense'),
+            A('5100', 'المصروفات التشغيلية', 'expense', { opex: true }),
+            A('5110', 'الإيجار', 'expense', { opex: true }),
+            A('5120', 'الرواتب والأجور', 'expense', { opex: true }),
+            A('5130', 'الكهرباء والمياه', 'expense', { opex: true }),
+            A('5140', 'الإنترنت والاتصالات', 'expense', { opex: true }),
+            A('5150', 'النقل والمواصلات', 'expense', { opex: true }),
+            A('5160', 'صيانة المحل والأدوات', 'expense', { opex: true }),
+            A('5170', 'الدعاية والإعلان', 'expense', { opex: true }),
+            A('5180', 'رسوم بنكية وعمولات دفع', 'expense', { opex: true }),
+            A('5190', 'ضيافة ونثريات', 'expense', { opex: true }),
             A('5200', 'فروقات الجرد', 'expense', { control: true }),
             A('5210', 'فروقات تسوية المحافظ', 'expense', { control: true }),
             A('5220', 'عجز وزيادة الخزينة', 'expense'),
-            A('5900', 'مصروفات أخرى', 'expense')
+            A('5900', 'مصروفات أخرى', 'expense', { opex: true })
         ],
         /** Debit-normal types (balance = debit − credit). */
         debitNormal(type) { return type === 'asset' || type === 'expense'; }

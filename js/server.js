@@ -583,8 +583,11 @@
             if (!d.description || amount <= 0) return fail('أدخل البيان والمبلغ');
             const method = d.paymentMethod === 'Wallet' ? 'Wallet' : 'Cash';
             if (method === 'Wallet' && !d.walletName) return fail('اختر المحفظة');
+            const account = String(d.account || '5100');
+            const acc = accountOf(account);
+            if (!acc || acc.control || !/^5\d{3}$/.test(account)) return fail('حساب المصروف غير صالح');
             const id = newId('EXP');
-            B.set('Expenses', id, B.stamp({ ID: id, Date: B.t, Description: d.description, Amount: amount, Payment_Method: method, Wallet_Name: method === 'Wallet' ? d.walletName : '' }), false);
+            B.set('Expenses', id, B.stamp({ ID: id, Date: B.t, Description: d.description, Amount: amount, Payment_Method: method, Wallet_Name: method === 'Wallet' ? d.walletName : '', Account: account }), false);
             if (method === 'Cash') B.cash(-amount); else B.wallet(d.walletName, OUT, amount, 'مصروف: ' + d.description, 'expense');
             return { id };
         },

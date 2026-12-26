@@ -101,7 +101,7 @@ window.AccountingMixin = (function () {
             });
             (D.SupplierPayments || []).forEach(p => mv('SP' + p.ID, p.Date, 'المشتريات', p.ID, 'سداد للمورد ' + (p.Supplier_Name || ''), [dr('2010', U.num(p.Amount)), cr(pay(p.Method, p.Wallet_Name), U.num(p.Amount))]));
             // expenses
-            (D.Expenses || []).forEach(e => mv('E' + (e.ID || e._i), e.Date, 'المصروفات', e.ID || '', this.expDesc(e), [dr('5100', U.num(e.Amount)), cr(this.expMethod(e) === 'Wallet' ? '1020' : '1010', U.num(e.Amount))]));
+            (D.Expenses || []).forEach(e => mv('E' + (e.ID || e._i), e.Date, 'المصروفات', e.ID || '', this.expDesc(e), [dr(e.Account || '5100', U.num(e.Amount)), cr(this.expMethod(e) === 'Wallet' ? '1020' : '1010', U.num(e.Amount))]));
             // repairs: revenue when delivered and paid, parts when taken from stock
             (D.Maintenance || []).forEach(m => {
                 const P = U.num(m.Paid_Amount), vat = U.num(m.VAT);
@@ -140,6 +140,8 @@ window.AccountingMixin = (function () {
             movesCache = { v: this.dataVersion, store: this.totalCash, moves: out };
             return out;
         },
+        docMove(id) { return this.moves.find(m => m.id === id) || null; },
+        showDocMove(id) { const m = this.docMove(id); if (m) { this.moveView = m; this.openDialog('move'); } },
         moveLines(m) { return m.lines.map(l => Object.assign({ name: this.accountName(l.a) }, l)); },
         openMove(m) {
             if (m.src && m.src.form && !m.src.je) return this.openForm(m.src.form, m.src.rec, { _key: this.recKey(m.src.form, m.src.rec), tab: 'lines' });
@@ -242,6 +244,127 @@ window.AccountingMixin = (function () {
             this.ledgerView = { code, name: this.accountName(code), rows: rows.reverse(), opening: r2(sgn * opening), closing: r2(sgn * bal), debit: r2(U.sum(rows, r => r.d)), credit: r2(U.sum(rows, r => r.c)) };
             this.openDialog('ledger');
         },
+        /** Monthly comparative income statement (up to the last 12 months of the period). */
+        get incomeCompare() {
+            const { from, to } = this.acct;
+            const months = [];
+            let d = new Date(from.slice(0, 7) + '-01T00:00:00');
+            const end = to.slice(0, 7);
+            const first = this.moves.length ? this.moves[0].day.slice(0, 7) : end;
+            while (U.dayKey(d).slice(0, 7) <= end && months.length < 400) { const k = U.dayKey(d).slice(0, 7); if (k >= first) months.push(k); d.setMonth(d.getMonth() + 1); }
+            const cols = months.slice(-12);
+            const acc = {};
+            this.moves.forEach(m => {
+                const mo = m.day.slice(0, 7);
+                if (!cols.includes(mo) || m.day < from || m.day > to) return;
+                m.lines.forEach(l => {
+                    const t = this.accountType(l.a);
+                    if (t !== 'income' && t !== 'expense') return;
+                    const x = acc[l.a] = acc[l.a] || { code: l.a, name: this.accountName(l.a), type: t, v: {} };
+                    x.v[mo] = (x.v[mo] || 0) + (t === 'income' ? l.c - l.d : l.d - l.c);
+                });
+            });
+            const rows = Object.values(acc).sort((a, b) => a.code.localeCompare(b.code));
+            rows.forEach(r => { r.total = r2(U.sum(cols, c => r.v[c] || 0)); cols.forEach(c => { r.v[c] = r2(r.v[c] || 0); }); });
+            const sum = (list, c) => r2(U.sum(list, r => (c ? r.v[c] : r.total)));
+            const inc = rows.filter(r => r.type === 'income'), cogs = rows.filter(r => r.type === 'expense' && ['5010', '5020'].includes(r.code)), opex = rows.filter(r => r.type === 'expense' && !['5010', '5020'].includes(r.code));
+            const line = fn => { const o = { v: {} }; cols.forEach(c => { o.v[c] = fn(c); }); o.total = fn(null); return o; };
+            const rev = line(c => sum(inc, c)), cost = line(c => sum(cogs, c)), ex = line(c => sum(opex, c));
+            const pick = (o, c) => (c ? o.v[c] : o.total);
+            const gross = line(c => r2(pick(rev, c) - pick(cost, c))), net = line(c => r2(pick(rev, c) - pick(cost, c) - pick(ex, c)));
+            const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+            return { cols, labels: cols.map(c => MONTHS[Number(c.slice(5, 7)) - 1] + ' ' + c.slice(2, 4)), inc, cogs, opex, rev, cost, ex, gross, net };
+        },
+        /** Cash flow statement (direct method) for cash + wallets over the period. */
+        get cashFlow() {
+            const { from, to } = this.acct;
+            const CASH = ['1010', '1020'];
+            const cat = code => {
+                const t = this.accountType(code);
+                if (code === '2900' || t === 'equity') return 'fin';
+                if (/^1[5-9]/.test(code)) return 'inv';
+                return 'op';
+            };
+            const LABELS = { op: 'الأنشطة التشغيلية', inv: 'الأنشطة الاستثمارية', fin: 'الأنشطة التمويلية' };
+            let opening = 0;
+            const sec = { op: {}, inv: {}, fin: {} };
+            this.moves.forEach(m => {
+                if (m.day > to) return;
+                const cash = U.sum(m.lines.filter(l => CASH.includes(l.a)), l => l.d - l.c);
+                if (m.day < from || m.id === 'OPEN') { opening += cash; return; }
+                if (Math.abs(cash) < 0.005) return;
+                const other = m.lines.filter(l => !CASH.includes(l.a));
+                if (!other.length) return; // drawer <-> wallet
+                const weight = U.sum(other, l => Math.abs(l.d - l.c)) || 1;
+                other.forEach(l => {
+                    const share = cash * Math.abs(l.d - l.c) / weight;
+                    const c = cat(l.a);
+                    const key = c === 'op' ? m.journal : this.accountName(l.a);
+                    const x = sec[c][key] = sec[c][key] || { label: key, in: 0, out: 0 };
+                    if (share >= 0) x.in += share; else x.out -= share;
+                });
+            });
+            const sections = Object.keys(sec).map(k => {
+                const rows = Object.values(sec[k]).map(x => ({ label: x.label, in: r2(x.in), out: r2(x.out), net: r2(x.in - x.out) })).sort((a, b) => b.net - a.net);
+                return { key: k, label: LABELS[k], rows, net: r2(U.sum(rows, r => r.net)) };
+            });
+            const change = r2(U.sum(sections, s => s.net));
+            const flat = [];
+            sections.forEach(sc => {
+                flat.push({ kind: 'head', label: sc.label });
+                sc.rows.forEach(r => flat.push(Object.assign({ kind: 'row' }, r)));
+                flat.push({ kind: 'total', label: 'صافي التدفق من ' + sc.label, in: r2(U.sum(sc.rows, r => r.in)), out: r2(U.sum(sc.rows, r => r.out)), net: sc.net });
+            });
+            return { sections, flat, opening: r2(opening), change, closing: r2(opening + change) };
+        },
+        /** Key financial ratios for the period / at its end. */
+        get finRatios() {
+            const is = this.incomeStatement;
+            const bal = {}; this.balances('', this.acct.to).forEach(b => { bal[b.code] = b.close; });
+            const open = {}; this.balances('', U.addDays(this.acct.from, -1)).forEach(b => { open[b.code] = b.close; });
+            const g = c => U.num(bal[c]);
+            const curA = g('1010') + g('1020') + g('1100') + g('1110') + g('1200') + g('1300');
+            const curL = -(g('2010') + g('2100') + g('2900'));
+            const days = Math.max(1, Math.round((new Date(this.acct.to) - new Date(this.acct.from)) / 86400000) + 1);
+            const avgInv = (U.num(open['1200']) + g('1200')) / 2;
+            const cogs = U.sum(is.cogs, r => r.amount);
+            const turnover = avgInv > 0 ? cogs / avgInv : 0;
+            const sales = is.revenue;
+            const equity = this.balanceSheet.tE;
+            const pct = (a, b) => (b ? r2(a / b * 100) : null);
+            const R = (label, value, unit, hint, good) => ({ label, value, unit, hint, good });
+            return [
+                R('هامش مجمل الربح', pct(is.gross, sales), '%', 'مجمل الربح ÷ صافي الإيرادات', v => v >= 20),
+                R('هامش صافي الربح', pct(is.net, sales), '%', 'صافي الربح ÷ صافي الإيرادات', v => v >= 5),
+                R('نسبة المصروفات للإيرادات', pct(is.expenses, sales), '%', 'المصروفات التشغيلية ÷ الإيرادات', v => v <= 25),
+                R('نسبة التداول', curL > 0 ? r2(curA / curL) : null, 'مرة', 'الأصول المتداولة ÷ الخصوم المتداولة (الأفضل أكبر من 1.5)', v => v >= 1.5),
+                R('نسبة السيولة السريعة', curL > 0 ? r2((curA - g('1200')) / curL) : null, 'مرة', 'الأصول المتداولة بدون المخزون ÷ الخصوم المتداولة', v => v >= 1),
+                R('دوران المخزون', turnover ? r2(turnover) : null, 'مرة', 'تكلفة المبيعات ÷ متوسط المخزون خلال الفترة', v => v >= days / 90),
+                R('متوسط أيام بقاء المخزون', turnover ? Math.round(days / turnover) : null, 'يوم', 'عدد الأيام التي يبقاها الصنف في المخزن قبل بيعه', v => v <= 90),
+                R('متوسط أيام التحصيل', sales > 0 ? Math.round((g('1100') + g('1110')) / sales * days) : null, 'يوم', 'مديونيات العملاء ÷ المبيعات × أيام الفترة', v => v <= 45),
+                R('متوسط أيام السداد للموردين', cogs > 0 ? Math.round(-g('2010') / cogs * days) : null, 'يوم', 'أرصدة الموردين ÷ تكلفة المبيعات × أيام الفترة', () => true),
+                R('العائد على حقوق الملكية', pct(is.net, equity), '%', 'صافي ربح الفترة ÷ حقوق الملكية', v => v > 0),
+                R('نسبة الديون إلى حقوق الملكية', equity ? r2(curL / equity) : null, 'مرة', 'إجمالي الخصوم ÷ حقوق الملكية (الأفضل أقل من 1)', v => v < 1)
+            ].map(r => Object.assign(r, { ok: r.value === null ? null : !!r.good(r.value) }));
+        },
+        /** General ledger: every account with movement in the period, its lines and running balance. */
+        get generalLedger() {
+            const { from, to } = this.acct;
+            const acc = {};
+            this.moves.forEach(m => {
+                if (m.day > to) return;
+                m.lines.forEach(l => {
+                    const x = acc[l.a] = acc[l.a] || { code: l.a, open: 0, rows: [] };
+                    if (m.day < from) x.open += l.d - l.c; else x.rows.push({ m, date: m.date, ref: m.ref, label: m.label, journal: m.journal, d: l.d, c: l.c });
+                });
+            });
+            return Object.values(acc).filter(x => x.rows.length).sort((a, b) => a.code.localeCompare(b.code)).map(x => {
+                let bal = x.open;
+                x.rows.forEach(r => { bal += r.d - r.c; r.balance = r2(bal); });
+                return { code: x.code, name: this.accountName(x.code), open: r2(x.open), rows: x.rows, debit: r2(U.sum(x.rows, r => r.d)), credit: r2(U.sum(x.rows, r => r.c)), close: r2(bal) };
+            });
+        },
+        glOpen: {},
         get chartRows() {
             const bal = {}; this.balances('', U.today()).forEach(b => { bal[b.code] = b.close; });
             return this.accounts.map(a => Object.assign({}, a, { typeLabel: COA.TYPES[a.type] || a.type, balance: r2((COA.debitNormal(a.type) ? 1 : -1) * (bal[a.code] || 0)) }));
