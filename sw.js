@@ -3,7 +3,7 @@
    - index.html / navigations: network-first, fallback to cache (so updates arrive).
    - Firebase (Auth / Firestore) & non-GET requests: never cached here;
      Firestore keeps its own offline copy in IndexedDB. */
-const CACHE_NAME = 'step-v9.0.3';
+const CACHE_NAME = 'step-v9.0.4';
 const APP_SHELL = [
   './',
   './index.html',

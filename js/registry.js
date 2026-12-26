@@ -311,7 +311,7 @@ window.RegistryMixin = {
                 searchFields: ['Client_Name', 'Phone_Number', 'Phone_Type', 'Issue', 'ID'],
                 dateField: 'Date',
                 defaultSort: { key: 'Date', dir: 'desc' },
-                defaultGroupBy: 'status',
+                chips: { fn: r => (/ملغي/.test(r.Status || '') ? 'ملغي' : app.MAINT_STAGES[app.maintStageIndex(r)]), order: app.MAINT_STAGES.concat(['ملغي']) },
                 filters: [
                     { id: 'open', label: 'قيد العمل', group: 's', fn: r => app.maintStageIndex(r) < 3 },
                     { id: 'ready', label: 'جاهز للتسليم', group: 's', fn: r => app.maintStageIndex(r) === 3 },
@@ -337,10 +337,9 @@ window.RegistryMixin = {
                     sub: r => (r.Client_Name || '') + (r.Phone_Number ? ' • ' + r.Phone_Number : ''),
                     body: r => r.Issue,
                     badge: r => app.maintBadge(r),
-                    amount: r => (r.Final_Cost || r.Expected_Cost) ? U.money(r.Final_Cost || r.Expected_Cost) : '',
-                    avatar: r => r.Client_Name
+                    amount: r => (r.Final_Cost || r.Expected_Cost) ? U.money(r.Final_Cost || r.Expected_Cost) : ''
                 },
-                rowButton: { label: 'المرحلة التالية', icon: 'fa-forward-step', show: r => app.maintStageIndex(r) < 4, fn: r => app.openMaintStatus(r, app.MAINT_STAGES[app.maintStageIndex(r) + 1]) },
+                rowButton: { label: 'المرحلة التالية', icon: 'fa-forward-step', show: r => app.maintStageIndex(r) < 4 && !/ملغي/.test(r.Status || ''), fn: r => app.openMaintStatus(r, app.MAINT_STAGES[app.maintStageIndex(r) + 1]) },
                 open: r => app.openMaintenance(r),
                 create: { label: 'استلام جهاز', fn: () => app.newMaintenance() }
             },

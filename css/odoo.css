@@ -1249,3 +1249,21 @@ button.o-tag.active { background: var(--o-action-light); border-color: var(--o-a
 .pos-due .pos-due-edit { font-size: 14px; color: var(--o-action); opacity: .7; vertical-align: middle; }
 .pos-due-input { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .pos-due-input input { font-size: 30px; font-weight: 700; text-align: center; max-width: 220px; }
+
+/* one-tap status filter bar */
+.o-chips { display: flex; gap: 6px; padding: 8px 16px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--o-border); background: var(--o-bg); }
+.o-chips::-webkit-scrollbar { display: none; }
+.o-chip { flex-shrink: 0; border: 1px solid var(--o-border); background: var(--o-bg-2); color: var(--o-text); border-radius: 999px; padding: 5px 12px; font-size: .85rem; white-space: nowrap; }
+.o-chip b { display: inline-block; min-width: 20px; margin-inline-start: 4px; padding: 0 6px; border-radius: 999px; background: var(--o-bg-3); font-weight: 600; font-size: .75rem; }
+.o-chip.active { background: var(--o-brand); border-color: var(--o-brand); color: #fff; }
+.o-chip.active b { background: rgba(255, 255, 255, .25); }
+
+/* maintenance: one-row entry of a part or a cost */
+.maint-quick { margin-top: 8px; padding: 10px; border: 1px dashed var(--o-border); border-radius: 8px; background: var(--o-bg-2); }
+.maint-quick-title { font-weight: 600; font-size: .85rem; color: var(--o-brand); margin-bottom: 6px; }
+.maint-quick-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.maint-quick-row + .maint-quick-row { margin-top: 6px; }
+.maint-quick .mq-name { flex: 1 1 100%; }
+.maint-quick .mq-cost { flex: 1 1 90px; max-width: 140px; font-weight: 700; }
+.maint-quick .mq-paid { flex: 1 1 130px; width: auto; }
+.maint-quick .btn { flex: 0 0 auto; }

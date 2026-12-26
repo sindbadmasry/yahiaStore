@@ -15,30 +15,30 @@
     <link rel="icon" href="icon-192.png">
     <link rel="apple-touch-icon" href="icon-192.png">
     <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
-    <link rel="stylesheet" href="css/odoo.css?v=9.0.3">
+    <link rel="stylesheet" href="css/odoo.css?v=9.0.4">
     <script src="vendor/html5-qrcode.min.js" defer></script>
     <script src="vendor/firebase/firebase-app-compat.js"></script>
     <script src="vendor/firebase/firebase-auth-compat.js"></script>
     <script src="vendor/firebase/firebase-firestore-compat.js"></script>
-    <script src="js/firebase-config.js?v=9.0.3"></script>
-    <script src="js/util.js?v=9.0.3"></script>
-    <script src="js/wallet-calc.js?v=9.0.3"></script>
-    <script src="js/coa.js?v=9.0.3"></script>
-    <script src="vendor/qrcode.js?v=9.0.3"></script>
-    <script src="js/pricing.js?v=9.0.3"></script>
-    <script src="js/look.js?v=9.0.3"></script>
-    <script src="js/server.js?v=9.0.3"></script>
-    <script src="js/core.js?v=9.0.3"></script>
-    <script src="js/engine.js?v=9.0.3"></script>
-    <script src="js/domain.js?v=9.0.3"></script>
-    <script src="js/ext.js?v=9.0.3"></script>
-    <script src="js/wallets.js?v=9.0.3"></script>
-    <script src="js/accounting.js?v=9.0.3"></script>
-    <script src="js/reports.js?v=9.0.3"></script>
-    <script src="js/features.js?v=9.0.3"></script>
-    <script src="js/modules.js?v=9.0.3"></script>
-    <script src="js/registry.js?v=9.0.3"></script>
-    <script src="js/main.js?v=9.0.3"></script>
+    <script src="js/firebase-config.js?v=9.0.4"></script>
+    <script src="js/util.js?v=9.0.4"></script>
+    <script src="js/wallet-calc.js?v=9.0.4"></script>
+    <script src="js/coa.js?v=9.0.4"></script>
+    <script src="vendor/qrcode.js?v=9.0.4"></script>
+    <script src="js/pricing.js?v=9.0.4"></script>
+    <script src="js/look.js?v=9.0.4"></script>
+    <script src="js/server.js?v=9.0.4"></script>
+    <script src="js/core.js?v=9.0.4"></script>
+    <script src="js/engine.js?v=9.0.4"></script>
+    <script src="js/domain.js?v=9.0.4"></script>
+    <script src="js/ext.js?v=9.0.4"></script>
+    <script src="js/wallets.js?v=9.0.4"></script>
+    <script src="js/accounting.js?v=9.0.4"></script>
+    <script src="js/reports.js?v=9.0.4"></script>
+    <script src="js/features.js?v=9.0.4"></script>
+    <script src="js/modules.js?v=9.0.4"></script>
+    <script src="js/registry.js?v=9.0.4"></script>
+    <script src="js/main.js?v=9.0.4"></script>
     <script src="vendor/alpine.min.js" defer></script>
 </head>
 
@@ -276,6 +276,11 @@
                                 </div>
                             </div>
 
+                            <div class="o-chips" x-show="ca.chips && (cs.view === 'kanban' || cs.view === 'list')" data-chips>
+                                <template x-for="c in chipList" :key="c.v">
+                                    <button type="button" class="o-chip" :class="cs.chip === c.v ? 'active' : ''" @click="setChip(c.v)"><span x-text="c.t"></span> <b x-text="c.n"></b></button>
+                                </template>
+                            </div>
                             <div class="o-content">
                                 <!-- No content helper -->
                                 <template x-if="processed.total === 0">
@@ -2200,7 +2205,11 @@
                                                             <div>
                                                                 <div class="o-field-row"><span class="o-field-label">تاريخ الاستلام</span><div class="o-field-value readonly" x-text="U.datetime(r.Date) || '—'"></div></div>
                                                                 <div class="o-field-row"><span class="o-field-label">التكلفة المتوقعة</span><div class="o-field-value readonly" x-text="U.money(r.Expected_Cost)"></div></div>
-                                                                <div class="o-field-row" x-show="r.Final_Cost"><span class="o-field-label">التكلفة النهائية</span><div class="o-field-value readonly fw-bold" x-text="U.money(r.Final_Cost)"></div></div>
+                                                                <div class="o-field-row" x-show="r.Collected && r.Final_Cost"><span class="o-field-label">السعر النهائي</span><div class="o-field-value readonly fw-bold" x-text="U.money(r.Final_Cost)"></div></div>
+                                                                <div class="o-field-row" x-show="!r.Collected && !/ملغي/.test(r.Status || '')"><span class="o-field-label">السعر للعميل</span><div class="o-field-value d-flex gap-1 align-items-center">
+                                                                    <input type="number" min="0" inputmode="decimal" class="o-input ltr fw-bold" style="max-width:140px" :value="r.Final_Cost || r.Expected_Cost || ''" @change="setMaintPrice(r, $event.target.value)" @keydown.enter.prevent="$event.target.blur()" data-maint-price>
+                                                                    <small class="text-muted">يُحفظ تلقائياً</small>
+                                                                </div></div>
                                                                 <div class="o-field-row" x-show="r.Technician"><span class="o-field-label">الفني</span><div class="o-field-value readonly" x-text="r.Technician"></div></div>
                                                                 <div class="o-field-row" x-show="r.Delivered_Date"><span class="o-field-label">تاريخ التسليم</span><div class="o-field-value readonly" x-text="U.datetime(r.Delivered_Date)"></div></div>
                                                                 <div class="o-field-row" x-show="r.User || r.auditUser"><span class="o-field-label">استلمه</span><div class="o-field-value readonly" x-text="r.User || r.auditUser"></div></div>
@@ -2216,10 +2225,24 @@
                                                                 <tr x-show="!maintParts(r).length"><td colspan="5" class="text-muted small">لا توجد قطع مصروفة</td></tr>
                                                             </tbody>
                                                         </table>
-                                                        <div class="o-x2many-add position-relative" x-show="maintStageIndex(r) < 4">
-                                                            <div class="d-flex gap-1 align-items-center"><i class="fa-solid fa-plus text-action"></i><input class="o-input" x-model="maintPartSearch" placeholder="صرف قطعة من المخزون: ابحث بالاسم أو الكود..."><button type="button" class="btn btn-light btn-sm text-nowrap" @click="openExternalPart(r)" data-external-part><i class="fa-solid fa-cart-arrow-down"></i> قطعة خارجية</button></div>
-                                                            <div class="o-dropdown-menu" style="width:100%" x-show="maintPartResults.length">
-                                                                <template x-for="p in maintPartResults" :key="p.Code"><button class="o-dropdown-item justify-content-between" @click="addMaintPart(r, p)"><span x-text="p.Product_Name"></span><span class="small text-muted" x-text="'متاح ' + U.int(p.Stock)"></span></button></template>
+                                                        <div class="maint-quick" x-show="maintStageIndex(r) < 4 && !/ملغي/.test(r.Status || '')" data-maint-quick>
+                                                            <div class="maint-quick-title"><i class="fa-solid fa-plus"></i> إضافة قطعة أو تكلفة</div>
+                                                            <div class="maint-quick-row position-relative">
+                                                                <input class="o-input mq-name" x-model="maintPartSearch" placeholder="اسم القطعة أو البند (اختياري) — يبحث في المخزون أيضاً" data-mq-name>
+                                                                <div class="o-dropdown-menu" style="width:100%;top:100%" x-show="maintPartResults.length">
+                                                                    <div class="small text-muted px-2 pt-1">من المخزون:</div>
+                                                                    <template x-for="p in maintPartResults" :key="p.Code"><button class="o-dropdown-item justify-content-between" @click="addMaintPart(r, p)"><span x-text="p.Product_Name"></span><span class="small text-muted" x-text="'متاح ' + U.int(p.Stock)"></span></button></template>
+                                                                </div>
+                                                            </div>
+                                                            <div class="maint-quick-row">
+                                                                <input type="number" min="0" inputmode="decimal" class="o-input ltr mq-cost" x-model="maintQuick.cost" placeholder="التكلفة" data-mq-cost @keydown.enter.prevent="quickMaintCost(r)">
+                                                                <select class="o-select mq-paid" x-model="maintQuick.paid" data-mq-paid>
+                                                                    <option value="Cash">دُفعت من الدرج</option>
+                                                                    <option value="Wallet">دُفعت من محفظة</option>
+                                                                    <option value="None">لم تُدفع من المحل</option>
+                                                                </select>
+                                                                <select class="o-select mq-paid" x-show="maintQuick.paid === 'Wallet'" x-model="maintQuick.wallet"><option value="">— المحفظة —</option><template x-for="w in dynamicWallets" :key="w.name"><option :value="w.name" x-text="w.name"></option></template></select>
+                                                                <button type="button" class="btn btn-primary" @click="quickMaintCost(r)" :disabled="loading || !(U.num(maintQuick.cost) > 0)" data-mq-add><i class="fa-solid fa-check"></i> إضافة</button>
                                                             </div>
                                                         </div>
                                                         <div class="o-totals" x-show="isAdmin && (maintParts(r).length || r.Final_Cost)"><table>
@@ -3376,12 +3399,12 @@
                         <div class="o-field-row" :data-field="f.k">
                             <label class="o-field-label" x-text="typeof f.label === 'function' ? f.label(gf.data) : f.label"></label>
                             <div class="o-field-value">
-                                <template x-if="f.type === 'select'"><select class="o-select" :class="f.req && !gf.data[f.k] ? 'o-required' : ''" x-model="gf.data[f.k]" :disabled="f.disabled"><template x-for="o in gfOptions(f)" :key="String(o.v)"><option :value="o.v" x-text="o.t" :selected="String(o.v) === String(gf.data[f.k])"></option></template></select></template>
+                                <template x-if="f.type === 'select'"><select class="o-select" :class="f.req && !gf.data[f.k] ? 'o-required' : ''" x-model="gf.data[f.k]" :disabled="f.disabled === true"><template x-for="o in gfOptions(f)" :key="String(o.v)"><option :value="o.v" x-text="o.t" :selected="String(o.v) === String(gf.data[f.k])"></option></template></select></template>
                                 <template x-if="f.type === 'textarea'"><textarea class="o-textarea" rows="2" x-model="gf.data[f.k]" :placeholder="f.ph || ''"></textarea></template>
                                 <template x-if="f.type === 'check'"><label class="o-toggle"><input type="checkbox" x-model="gf.data[f.k]"><span></span></label></template>
                                 <template x-if="!['select', 'textarea', 'check'].includes(f.type)">
                                     <span class="d-block">
-                                        <input class="o-input" :type="f.type || 'text'" :step="f.type === 'number' ? (f.step || 'any') : null" :class="[f.req && (gf.data[f.k] === '' || gf.data[f.k] === undefined) ? 'o-required' : '', ['tel', 'number'].includes(f.type) ? 'ltr' : '']" x-model="gf.data[f.k]" :placeholder="f.ph || ''" :disabled="f.disabled" :list="f.list ? 'gf-list-' + f.k : null" autocomplete="off">
+                                        <input class="o-input" :type="f.type || 'text'" :step="f.type === 'number' ? (f.step || 'any') : null" :class="[f.req && (gf.data[f.k] === '' || gf.data[f.k] === undefined) ? 'o-required' : '', ['tel', 'number'].includes(f.type) ? 'ltr' : '']" x-model="gf.data[f.k]" :placeholder="f.ph || ''" :disabled="f.disabled === true" :list="f.list ? 'gf-list-' + f.k : null" autocomplete="off">
                                         <template x-if="f.list"><datalist :id="'gf-list-' + f.k"><template x-for="o in f.list(gf.data)" :key="String(o.v)"><option :value="o.v" x-text="o.t || ''"></option></template></datalist></template>
                                     </span>
                                 </template>
