@@ -165,7 +165,10 @@
         async saveProduct() {
             const f = this.forms.product;
             if (!f.Code || !f.Product_Name || f.Selling_Price === '' || f.Selling_Price == null) return this.showToast('الكود والاسم وسعر البيع حقول إلزامية', 'error');
-            const ok = await this.apiWrite('saveProduct', f, f._editing ? 'تم تحديث بيانات المنتج' : 'تم إضافة المنتج بنجاح', 'فشل في حفظ بيانات المنتج');
+            const orig = this.formOrig.product || {};
+            const payload = Object.assign({}, f, { isNew: !f._editing });
+            if (f._editing) { payload.stockDelta = U.num(f.Stock) - U.num(orig.Stock); delete payload.Stock; }
+            const ok = await this.apiWrite('saveProduct', payload, f._editing ? 'تم تحديث بيانات المنتج' : 'تم إضافة المنتج بنجاح', 'فشل في حفظ بيانات المنتج');
             if (ok) { this.formOrig.product = U.clone(f); this.goBack(); }
         },
         productStats(code) {
@@ -465,7 +468,7 @@
         maintStatus(r) { return r.Status || r.status || 'تم الاستلام'; },
         maintBadge(r) {
             const s = this.maintStatus(r);
-            const cls = /تسليم|سلم|Delivered|Done/i.test(s) ? 'badge-success' : /جاهز|Ready/i.test(s) ? 'badge-info' : /إصلاح|جاري|Progress/i.test(s) ? 'badge-warning' : /ملغ|رفض|Cancel/i.test(s) ? 'badge-danger' : 'badge-brand';
+            const cls = this.isDeliveredStatus(s) ? 'badge-success' : /جاهز|Ready/i.test(s) ? 'badge-info' : /إصلاح|جاري|Progress/i.test(s) ? 'badge-warning' : /ملغ|رفض|Cancel/i.test(s) ? 'badge-danger' : 'badge-brand';
             return { text: s, cls };
         },
         async saveNewMaintenance() {

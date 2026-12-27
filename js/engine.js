@@ -182,7 +182,7 @@
         get processed() {
             const a = this.ca, st = this.cs;
             if (!a || !st) return { rows: [], groups: null, total: 0, offset: 0, limit: LIMIT, all: [] };
-            const sig = JSON.stringify([this.dataVersion, this.currentStore, this.branchFilter, st.query, st.terms, st.filters, st.chip, st.groupBy, st.sort, st.page, a.sig ? a.sig() : 0]);
+            const sig = JSON.stringify([this.dataVersion, this.currentStore, this.branchFilter, st.query, st.terms, st.filters, st.chip, st.view, st.groupBy, st.sort, st.page, a.sig ? a.sig() : 0]);
             const m = memo.get(a.id);
             if (m && m.sig === sig) return m.val;
 
@@ -194,7 +194,7 @@
                 recs = recs.filter(r => terms.every(t => fields.some(f => U.norm(typeof f === 'function' ? f(r) : r[f]).includes(t))));
             }
             // status chips (a one-tap filter bar above the records)
-            if (a.chips && st.chip) recs = recs.filter(r => a.chips.fn(r) === st.chip);
+            if (a.chips && st.chip && (st.view === 'list' || st.view === 'kanban')) recs = recs.filter(r => a.chips.fn(r) === st.chip);
             // filters: OR inside a group, AND across groups
             if (st.filters.length) {
                 const all = this.allFilters(a);

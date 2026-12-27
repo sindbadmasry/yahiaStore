@@ -122,7 +122,7 @@
             const s = this.maintStatus(r);
             const i = MAINT_STAGES.indexOf(s);
             if (i >= 0) return i;
-            if (/تسليم|سلم|Delivered|Done/i.test(s)) return 4;
+            if (this.isDeliveredStatus(s)) return 4;
             if (/جاهز|Ready/i.test(s)) return 3;
             if (/إصلاح|جاري|Progress/i.test(s)) return 2;
             return 0;
@@ -133,13 +133,20 @@
         },
         maintForm: { status: '', finalCost: '', note: '', technician: '', notify: true, collect: '', method: 'Cash', walletName: '' },
         /** Delivering a repair that has not been paid yet: the payment is taken in the same step. */
-        get maintCollecting() { return !!(this.maintTarget && /تسليم/.test(this.maintForm.status) && !this.maintTarget.Collected); },
+        /** «تم التسليم» (and old spellings), never «جاهز للتسليم», which also contains «تسليم». */
+        isDeliveredStatus(st) { st = String(st || ''); return st === 'تم التسليم' || (/تسليم|سلم|Delivered|Done/i.test(st) && !/جاهز|Ready/i.test(st)); },
+        get maintCollecting() { return !!(this.maintTarget && this.isDeliveredStatus(this.maintForm.status) && !this.maintTarget.Collected); },
+        /** Paid in advance beyond the final price: to be given back at delivery. */
+        get maintExcess() {
+            if (!this.maintCollecting) return 0;
+            return Math.max(0, Math.round((U.sum(this.maintPays(this.maintTarget), p => p.amount) - U.num(this.maintForm.finalCost)) * 100) / 100);
+        },
         maintTarget: null,
         openMaintStatus(r, status) {
             this.maintTarget = r;
             const price = r.Warranty_Of ? U.num(r.Final_Cost) : (r.Final_Cost || r.Expected_Cost || '');
             const rest = Math.max(0, Math.round((U.num(price) - U.sum(this.maintPays(r), p => p.amount)) * 100) / 100);
-            this.maintForm = { status: status || this.maintStatus(r), finalCost: price, note: '', technician: r.Technician || '', notify: true, collect: rest, method: 'Cash', walletName: '', dueTo: false, refund: true, refundMethod: 'Cash' };
+            this.maintForm = { status: status || this.maintStatus(r), finalCost: price, note: '', technician: r.Technician || '', notify: true, collect: rest, method: 'Cash', walletName: '', dueTo: false, refund: true, refundMethod: 'Cash', refundExcess: true };
             this.openDialog('maintStatus');
         },
         async submitMaintStatus() {
@@ -148,14 +155,20 @@
             const payload = { key: this.maintKey(r), id: r.ID || '', rowIndex: r._i, clientName: r.Client_Name || '', phoneType: r.Phone_Type || '', status: f.status, finalCost: f.finalCost, note: f.note, technician: f.technician };
             if (this.maintCollecting) {
                 if (f.method === 'Wallet' && !f.walletName) return this.showToast('اختر المحفظة', 'error');
-                if (this.maintDueAfter < -0.005) return this.showToast('المحصّل أكبر من تكلفة الإصلاح', 'error');
+                if (this.maintExcess > 0.005) {
+                    if (!f.refundExcess) return this.showToast('العربون أكبر من السعر: اختر رد الفرق للعميل أو عدّل السعر', 'error');
+                    if (f.refundMethod === 'Wallet' && !f.walletName) return this.showToast('اختر المحفظة', 'error');
+                    Object.assign(payload, { refundExcess: true, refundMethod: f.refundMethod, walletName: f.walletName });
+                    f.collect = 0;
+                } else if (this.maintDueAfter < -0.005) return this.showToast('المحصّل أكبر من تكلفة الإصلاح', 'error');
                 if (this.maintDueAfter > 0.005 && !f.dueTo) return this.showToast('حصّل المبلغ كاملاً أو فعّل «الباقي آجل على حساب العميل»', 'error');
-                Object.assign(payload, { collectAmount: f.collect === '' ? 0 : f.collect, collectMethod: f.method, walletName: f.walletName, dueTo: f.dueTo ? 'account' : '' });
+                Object.assign(payload, { collectAmount: f.collect === '' ? 0 : f.collect, collectMethod: f.method, walletName: payload.walletName || f.walletName, dueTo: f.dueTo ? 'account' : '' });
             }
             if (this.maintRefunding && f.refund) {
                 if (f.refundMethod === 'Wallet' && !f.walletName) return this.showToast('اختر المحفظة', 'error');
                 Object.assign(payload, { refund: true, refundMethod: f.refundMethod, walletName: f.walletName });
             }
+            if (r.Collected) delete payload.finalCost;
             const res = await this.callApi('updateMaintenance', payload);
             if (res && res.success) {
                 this.closeDialog();
@@ -205,7 +218,7 @@
         },
         auditLabel(a) {
             return ({
-                processSale: 'بيع', saveProduct: 'حفظ منتج', saveMaintenance: 'استلام صيانة', updateMaintenance: 'تحديث صيانة', maintPayment: 'تحصيل صيانة', addExpense: 'مصروف',
+                processSale: 'بيع', saveProduct: 'حفظ منتج', saveMaintenance: 'استلام صيانة', updateMaintenance: 'تحديث صيانة', maintPayment: 'تحصيل صيانة', undoMaintCollection: 'إلغاء تحصيل مبكر', addExpense: 'مصروف',
                 updateSettings: 'تعديل إعدادات', walletTransaction: 'حركة محفظة', payInstallment: 'تحصيل قسط', addInstallmentPenalty: 'غرامة تأخير',
                 saveNewInstallmentContract: 'عقد تقسيط', savePurchaseInvoice: 'فاتورة مشتريات', processReturn: 'مرتجع', addUser: 'إضافة مستخدم',
                 updateUser: 'تعديل مستخدم', addSerials: 'إضافة سيريالات', saveStockCount: 'جرد', openShift: 'فتح وردية', closeShift: 'إغلاق وردية',
@@ -910,6 +923,11 @@
             if (!r || !this.maintCollecting) return 0;
             const dep = U.sum(this.maintPays(r), p => p.amount);
             return Math.round((U.num(f.finalCost) - dep - U.num(f.collect)) * 100) / 100;
+        },
+        undoMaintCollection(r) {
+            const amt = r.Payments_JSON ? U.sum(this.maintPays(r).filter(p => p.kind === 'delivery'), p => p.amount) : U.num(r.Paid_Amount);
+            this.showConfirm('سُجّل تحصيل ' + U.money(amt) + ' لهذا الطلب قبل تسليم الجهاز. إلغاء هذا التحصيل يخصم المبلغ من الدرج/المحفظة ويعيد الطلب غير مُحصّل، ليُحصَّل عند التسليم الفعلي. متأكد؟',
+                () => this.apiWrite('undoMaintCollection', { id: r.ID }, 'تم إلغاء التحصيل المبكر', 'تعذر الإلغاء'));
         },
         async addMaintPart(r, p) {
             this.maintPartSearch = '';
