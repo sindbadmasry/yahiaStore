@@ -438,7 +438,7 @@
             if (!this.feat('repair_warranty') || !phone || String(phone).replace(/\D/g, '').length < 6) return [];
             const days = U.num(this.fo('repair_warranty', 'days')) || 30, since = U.addDays(U.today(), -days);
             const p = String(phone).replace(/\D/g, '');
-            return (this.data.Maintenance || []).filter(m => String(m.Phone_Number || '').replace(/\D/g, '') === p && /تسليم|Delivered/i.test(m.Status || '') && U.toDayKey(m.Delivered_Date || m.Collected_Date || m.Date) >= since).slice(-5).reverse();
+            return (this.data.Maintenance || []).filter(m => String(m.Phone_Number || '').replace(/\D/g, '') === p && this.isDeliveredStatus(m.Status) && U.toDayKey(m.Delivered_Date || m.Collected_Date || m.Date) >= since).slice(-5).reverse();
         },
 
         // =================================================================

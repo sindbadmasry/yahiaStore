@@ -315,7 +315,8 @@ window.RegistryMixin = {
                 filters: [
                     { id: 'open', label: 'قيد العمل', group: 's', fn: r => app.maintStageIndex(r) < 3 },
                     { id: 'ready', label: 'جاهز للتسليم', group: 's', fn: r => app.maintStageIndex(r) === 3 },
-                    { id: 'done', label: 'تم التسليم', group: 's', fn: r => app.maintStageIndex(r) === 4 }
+                    { id: 'done', label: 'تم التسليم', group: 's', fn: r => app.maintStageIndex(r) === 4 },
+                    { id: 'early', label: 'مُحصّل قبل التسليم (للمراجعة)', group: 'r', fn: r => !!r.Collected && !app.isDeliveredStatus(r.Status) }
                 ],
                 groupBys: [
                     { id: 'status', label: 'الحالة', fn: r => (/ملغي/.test(r.Status || '') ? 'ملغي' : app.MAINT_STAGES[app.maintStageIndex(r)]), order: app.MAINT_STAGES.concat(['ملغي']) },

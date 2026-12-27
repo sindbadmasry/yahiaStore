@@ -15,30 +15,30 @@
     <link rel="icon" href="icon-192.png">
     <link rel="apple-touch-icon" href="icon-192.png">
     <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
-    <link rel="stylesheet" href="css/odoo.css?v=9.0.7">
+    <link rel="stylesheet" href="css/odoo.css?v=9.0.8">
     <script src="vendor/html5-qrcode.min.js" defer></script>
     <script src="vendor/firebase/firebase-app-compat.js"></script>
     <script src="vendor/firebase/firebase-auth-compat.js"></script>
     <script src="vendor/firebase/firebase-firestore-compat.js"></script>
-    <script src="js/firebase-config.js?v=9.0.7"></script>
-    <script src="js/util.js?v=9.0.7"></script>
-    <script src="js/wallet-calc.js?v=9.0.7"></script>
-    <script src="js/coa.js?v=9.0.7"></script>
-    <script src="vendor/qrcode.js?v=9.0.7"></script>
-    <script src="js/pricing.js?v=9.0.7"></script>
-    <script src="js/look.js?v=9.0.7"></script>
-    <script src="js/server.js?v=9.0.7"></script>
-    <script src="js/core.js?v=9.0.7"></script>
-    <script src="js/engine.js?v=9.0.7"></script>
-    <script src="js/domain.js?v=9.0.7"></script>
-    <script src="js/ext.js?v=9.0.7"></script>
-    <script src="js/wallets.js?v=9.0.7"></script>
-    <script src="js/accounting.js?v=9.0.7"></script>
-    <script src="js/reports.js?v=9.0.7"></script>
-    <script src="js/features.js?v=9.0.7"></script>
-    <script src="js/modules.js?v=9.0.7"></script>
-    <script src="js/registry.js?v=9.0.7"></script>
-    <script src="js/main.js?v=9.0.7"></script>
+    <script src="js/firebase-config.js?v=9.0.8"></script>
+    <script src="js/util.js?v=9.0.8"></script>
+    <script src="js/wallet-calc.js?v=9.0.8"></script>
+    <script src="js/coa.js?v=9.0.8"></script>
+    <script src="vendor/qrcode.js?v=9.0.8"></script>
+    <script src="js/pricing.js?v=9.0.8"></script>
+    <script src="js/look.js?v=9.0.8"></script>
+    <script src="js/server.js?v=9.0.8"></script>
+    <script src="js/core.js?v=9.0.8"></script>
+    <script src="js/engine.js?v=9.0.8"></script>
+    <script src="js/domain.js?v=9.0.8"></script>
+    <script src="js/ext.js?v=9.0.8"></script>
+    <script src="js/wallets.js?v=9.0.8"></script>
+    <script src="js/accounting.js?v=9.0.8"></script>
+    <script src="js/reports.js?v=9.0.8"></script>
+    <script src="js/features.js?v=9.0.8"></script>
+    <script src="js/modules.js?v=9.0.8"></script>
+    <script src="js/registry.js?v=9.0.8"></script>
+    <script src="js/main.js?v=9.0.8"></script>
     <script src="vendor/alpine.min.js" defer></script>
 </head>
 
@@ -2274,6 +2274,10 @@
                                                             <tr><td>تكلفة القطع</td><td class="text-danger" x-text="'- ' + U.money(r.Parts_Cost || 0)"></td></tr>
                                                             <tr class="grand"><td>صافي ربح الإصلاح</td><td x-text="U.money(U.num(r.Final_Cost || r.Expected_Cost) - U.num(r.Parts_Cost))"></td></tr>
                                                         </table></div>
+                                                        <div class="o-alert warning d-flex align-items-center justify-content-between gap-2 flex-wrap mt-2" x-show="isAdmin && r.Collected && !isDeliveredStatus(r.Status)" data-maint-early>
+                                                            <span class="small"><i class="fa-solid fa-triangle-exclamation"></i> هذا الطلب مُسجّل «مُحصّل» والجهاز لم يُسلَّم بعد (خطأ قديم عند النقل إلى «جاهز للتسليم»).</span>
+                                                            <button type="button" class="btn btn-secondary btn-sm" @click="undoMaintCollection(r)" data-maint-undo><i class="fa-solid fa-rotate-left"></i> إلغاء التحصيل المبكر</button>
+                                                        </div>
                                                         <div class="o-separator">المدفوعات</div>
                                                         <table class="o-x2many">
                                                             <thead><tr><th>التاريخ</th><th>النوع</th><th>الطريقة</th><th class="o-num-cell">المبلغ</th></tr></thead>
@@ -3744,11 +3748,11 @@
                 <div class="o-dialog-header"><h4 x-text="'تحديث: ' + (maintTarget.Phone_Type || 'جهاز') + ' — ' + (maintTarget.Client_Name || '')"></h4><button type="button" class="btn btn-link btn-icon" @click="closeDialog()"><i class="fa-solid fa-xmark"></i></button></div>
                 <div class="o-dialog-body">
                     <div class="o-stage-picker">
-                        <template x-for="st in MAINT_STAGES.concat(['ملغي'])" :key="st">
+                        <template x-for="st in MAINT_STAGES.concat(maintTarget && maintTarget.Collected ? [] : ['ملغي'])" :key="st">
                             <button type="button" class="o-stage" :class="maintForm.status === st ? 'active' : ''" @click="maintForm.status = st" x-text="st"></button>
                         </template>
                     </div>
-                    <div class="o-field-row"><label class="o-field-label">التكلفة النهائية</label><div class="o-field-value"><input type="number" min="0" class="o-input" x-model="maintForm.finalCost"></div></div>
+                    <div class="o-field-row"><label class="o-field-label">التكلفة النهائية</label><div class="o-field-value"><input type="number" min="0" class="o-input" x-model="maintForm.finalCost" :disabled="!!(maintTarget && maintTarget.Collected)" data-maint-final></div></div>
                     <div class="o-field-row"><label class="o-field-label">الفني</label><div class="o-field-value"><input class="o-input" x-model="maintForm.technician"></div></div>
                     <div class="o-field-row"><label class="o-field-label">ملاحظة</label><div class="o-field-value"><textarea class="o-textarea" rows="2" x-model="maintForm.note" placeholder="ما تم في الجهاز، قطع الغيار..."></textarea></div></div>
                     <div class="o-alert danger mt-2" x-show="maintRefunding" data-maint-refund-box>
@@ -3769,7 +3773,14 @@
                             <label class="d-flex align-items-center gap-1"><input type="radio" class="o-check" value="Wallet" x-model="maintForm.method"> محفظة</label>
                         </div></div>
                         <div class="o-field-row" x-show="maintForm.method === 'Wallet'"><label class="o-field-label">المحفظة</label><div class="o-field-value"><select class="o-select" x-model="maintForm.walletName"><option value="">— اختر —</option><template x-for="w in dynamicWallets" :key="w.name"><option :value="w.name" x-text="w.name"></option></template></select></div></div>
-                        <div class="o-alert danger py-1 px-2 small mb-1" x-show="maintDueAfter < -0.005">المحصّل أكبر من تكلفة الإصلاح</div>
+                        <div class="o-alert danger py-1 px-2 small mb-1" x-show="maintExcess <= 0.005 && maintDueAfter < -0.005">المحصّل أكبر من تكلفة الإصلاح</div>
+                        <div class="mb-1" x-show="maintExcess > 0.005" data-maint-excess>
+                            <label class="d-flex align-items-center gap-2 small fw-semibold"><input type="checkbox" class="o-check" x-model="maintForm.refundExcess"> <span x-text="'العربون أكبر من السعر: رد الفرق ' + U.money(maintExcess) + ' للعميل'"></span></label>
+                            <div class="d-flex gap-3 small" x-show="maintForm.refundExcess">
+                                <label class="d-flex align-items-center gap-1"><input type="radio" class="o-check" value="Cash" x-model="maintForm.refundMethod"> من الدرج</label>
+                                <label class="d-flex align-items-center gap-1"><input type="radio" class="o-check" value="Wallet" x-model="maintForm.refundMethod"> من محفظة</label>
+                            </div>
+                        </div>
                         <label class="d-flex align-items-center gap-2 small mb-1" x-show="maintDueAfter > 0.005"><input type="checkbox" class="o-check" x-model="maintForm.dueTo" data-maint-due> <span x-text="'الباقي ' + U.money(maintDueAfter) + ' آجل على حساب العميل'"></span></label>
                         <div class="small text-muted" x-show="U.num(maintTarget.Parts_Cost)" x-text="'قطع الغيار المصروفة ' + U.money(maintTarget.Parts_Cost) + ' • صافي الربح ' + U.money(U.num(maintForm.collect) - U.num(maintTarget.Parts_Cost))"></div>
                     </div>
