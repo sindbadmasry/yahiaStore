@@ -70,7 +70,7 @@
         { key: 'offline', sec: 'ops', icon: 'fa-plane-slash', title: 'العمل بدون إنترنت (طابور المزامنة)', desc: 'البيع والعمليات تعمل دائماً بدون إنترنت؛ هذه الخاصية تعرض طابور العمليات المحفوظة على الجهاز وحالة رفعها، وتميّز الفواتير المسجلة دون اتصال.' },
         { key: 'auto_backup', sec: 'ops', icon: 'fa-clock-rotate-left', title: 'نسخ احتياطي يومي تلقائي', desc: 'نسخة كاملة يومياً على جهاز المدير مع الاحتفاظ بآخر النسخ، وتنزيلها أو استعادتها بضغطة.', extra: 'backups', opts: [N('keep', 'عدد النسخ المحفوظة', 7), C('download', 'تنزيل ملف النسخة تلقائياً كل يوم', false)] },
         { key: 'daily_report', sec: 'ops', icon: 'fa-paper-plane', title: 'تقرير يومي على واتساب', desc: 'ملخص اليوم (مبيعات، أرباح، مصروفات، صيانة، محافظ، نقدية الدرج، المتأخرات) جاهز للإرسال لرقم المالك بضغطة، مع تنبيه في موعده.', extra: 'report', opts: [{ k: 'phone', label: 'رقم واتساب المالك', type: 'tel', def: '' }, N('hour', 'موعد التقرير (الساعة 0-23)', 22), C('profit', 'تضمين الأرباح', true)] },
-        { key: 'catalog', sec: 'ops', icon: 'fa-store', title: 'كتالوج أونلاين', desc: 'صفحة عامة بأسماء المنتجات وأسعارها وتوفرها فقط (بدون التكلفة أو الكميات) للمشاركة مع العملاء، مع طلب عبر واتساب.', extra: 'catalog', opts: [{ k: 'phone', label: 'رقم واتساب الطلبات', type: 'tel', def: '' }, C('show_out', 'إظهار الأصناف غير المتوفرة', true), C('show_price', 'إظهار الأسعار في الكتالوج', true), C('auto', 'تحديث الكتالوج تلقائياً عند تغيّر المخزون أو الأسعار', true), T('note', 'رسالة أعلى الكتالوج', '')] },
+        { key: 'catalog', sec: 'ops', icon: 'fa-store', title: 'كتالوج أونلاين', desc: 'صفحة عامة بأسماء المنتجات وأسعارها وتوفرها فقط (بدون التكلفة أو الكميات) للمشاركة مع العملاء، مع طلب عبر واتساب.', extra: 'catalog', opts: [{ k: 'phone', label: 'رقم واتساب الطلبات', type: 'tel', def: '' }, C('show_out', 'إظهار الأصناف غير المتوفرة', true), C('show_price', 'إظهار الأسعار في الكتالوج', true), C('auto', 'تحديث الكتالوج تلقائياً عند تغيّر المخزون أو الأسعار', true), C('requests', 'السماح للعملاء بطلب منتج غير موجود', true), T('note', 'رسالة أعلى الكتالوج', ''), T('address', 'العنوان (يظهر في الكتالوج)', ''), T('hours', 'مواعيد العمل', '')] },
         { key: 'display', sec: 'ops', icon: 'fa-display', title: 'شاشة العميل', desc: 'شاشة ثانية مواجهة للعميل تعرض الأصناف والخصومات والإجمالي لحظياً أثناء البيع، ثم رسالة شكر.', extra: 'display' },
         { key: 'eta', sec: 'ops', icon: 'fa-file-invoice', title: 'الفاتورة والإيصال الإلكتروني (مصلحة الضرائب)', desc: 'يحتاج تسجيلاً رسمياً في منظومة الفاتورة الإلكترونية وشهادة توقيع إلكتروني وخادماً وسيطاً للتوقيع والإرسال، لذلك لا يمكن تفعيله من داخل التطبيق وحده.', disabled: true },
         // ---- existing apps
@@ -326,6 +326,7 @@
             if (this.feat('banks')) this.chequesDue.forEach(q => A('chq:' + q.ID + ':' + (q.Due_Date < today ? 'late' : 'due'), 'fa-money-check', q.Due_Date < today ? 'danger' : 'warning', (q.Dir === 'in' ? 'شيك وارد' : 'شيك صادر') + ' رقم ' + q.Number + (q.Due_Date < today ? ' متأخر' : ' يستحق ' + U.date(q.Due_Date)), U.money(q.Amount) + ' — ' + (q.Customer || q.Supplier_Name || ''), () => this.openApp('accounting', 'accounting.cheques'), q.Due_Date));
             if (this.feat('budget')) this.budgetAlerts.forEach(b => A('bud:' + b.month + ':' + b.code + ':' + (b.pct >= 100 ? 'over' : 'near'), 'fa-bullseye', b.pct >= 100 ? 'danger' : 'warning', b.name + ' بلغ ' + Math.round(b.pct) + '% من الموازنة', U.money(b.actual) + ' من ' + U.money(b.budget), () => this.openApp('accounting', 'accounting.budget'), today));
             if (this.feat('po')) (this.data.PurchaseOrders || []).filter(p => ['مؤكد', 'استلام جزئي'].includes(p.Status) && p.Expected_Date && p.Expected_Date < today).forEach(p => A('po:' + p.ID, 'fa-truck-ramp-box', 'warning', 'تأخر توريد ' + (p.Doc_No || p.ID), (p.Supplier_Name || '') + ' — كان متوقعاً ' + U.date(p.Expected_Date), () => this.openPO(p), p.Expected_Date));
+            if (this.feat('catalog') && this.catalogRequestsNew.length) { const n = this.catalogRequestsNew; A('creq:' + n.length + ':' + n[n.length - 1].ID, 'fa-store', 'info', n.length + ' طلب جديد من الكتالوج', n.slice(0, 3).map(r => r.Item).join('، '), () => this.openApp('sales', 'sales.catalogRequests'), U.toDayKey(n[n.length - 1].Date)); }
             if (this.feat('daily_report') && this.dailyReportDue) A('dr:' + today, 'fa-paper-plane', 'info', 'تقرير اليوم جاهز للإرسال', 'اضغط لإرساله على واتساب', () => this.sendDailyReport(), today);
             if (this.feat('offline') && this.offlinePending.length) A('off:' + this.offlinePending.length, 'fa-cloud-arrow-up', 'warning', this.offlinePending.length + ' عملية لم تُرفع بعد', 'محفوظة على هذا الجهاز وتُرفع عند عودة الاتصال', () => this.openDialog('offlineQueue'), '');
             if (!this.feat('auto_backup') && this.backupDue) A('backup:' + today.slice(0, 7), 'fa-shield-halved', 'info', 'لا توجد نسخة احتياطية حديثة', 'نزّل نسخة من الإعدادات أو فعّل النسخ التلقائي', () => this.openApp('settings', 'settings.general'), '');
@@ -621,15 +622,45 @@
                 .map(i => ({ n: i.Product_Name, p: noPrice ? 0 : U.num(i.Selling_Price), c: i.Category || 'صنف عام', a: U.num(i.Stock) > 0, g: i.Parent || '' }));
         },
         get catalogSig() {
-            const s = JSON.stringify([this.catalogItems, this.fo('catalog', 'phone') || '', this.fo('catalog', 'note') || '']);
+            const s = JSON.stringify([this.catalogItems, this.catalogMeta]);
             let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
             return s.length + ':' + h;
         },
         catalogAt: localStorage.getItem('2m_catalog_at') || '',
+        get catalogMeta() {
+            const o = k => this.fo('catalog', k);
+            return { phone: o('phone') || '', note: o('note') || '', noPrice: !o('show_price'), requests: !!o('requests'), address: o('address') || '', hours: o('hours') || '' };
+        },
+        // ---- products customers asked for from the catalog (administrators)
+        CATALOG_REQ_STATUSES: Server.CATALOG_REQ_STATUSES || ['جديد', 'تم التواصل', 'تم التوفير', 'حُوّل للنواقص', 'مرفوض'],
+        catReqBadge(r) {
+            const s = r.Status || 'جديد';
+            return { text: s, cls: s === 'جديد' ? 'badge-danger' : s === 'تم التواصل' ? 'badge-warning' : s === 'تم التوفير' ? 'badge-success' : s === 'مرفوض' ? 'badge-secondary' : 'badge-info' };
+        },
+        get catalogRequestsNew() { return (this.data.CatalogRequests || []).filter(r => (r.Status || 'جديد') === 'جديد'); },
+        catReqWhatsApp(r) {
+            const shop = this.cfg('shop_name', '') || '';
+            return this.waLink(r.Phone, 'مرحباً ' + (r.Name || '') + '، بخصوص طلبك من كتالوج ' + shop + ': «' + (r.Item || '') + '»');
+        },
+        async setCatalogReq(r, data, msg) { return this.apiWrite('setCatalogRequest', Object.assign({ id: r.ID }, data), msg || 'تم التحديث'); },
+        openCatalogRequest(r) {
+            const canShort = this.feat('app_shortages') && !r.Shortage_ID;
+            this.openGForm({
+                title: 'طلب من الكتالوج: ' + (r.Item || ''), icon: 'fa-store', okLabel: 'حفظ',
+                intro: [r.Name ? 'العميل: ' + r.Name : '', 'الهاتف: ' + (r.Phone || ''), 'الكمية: ' + (r.Qty || 1), 'التاريخ: ' + U.datetime(r.Date), r.Note ? 'ملاحظة العميل: ' + r.Note : ''].filter(Boolean).join(' • '),
+                data: { status: r.Status || 'جديد', adminNote: r.Admin_Note || '', toShortage: false },
+                fields: [
+                    { k: 'status', label: 'الحالة', type: 'select', options: this.CATALOG_REQ_STATUSES.filter(s => s !== 'حُوّل للنواقص' || r.Shortage_ID).map(s => [s, s]) },
+                    { k: 'adminNote', label: 'ملاحظة داخلية', type: 'textarea' },
+                    { k: 'toShortage', label: 'نقله إلى قائمة النواقص لمتابعة الشراء', type: 'check', show: () => canShort }
+                ],
+                submit: d => this.setCatalogReq(r, d.toShortage ? { toShortage: true, adminNote: d.adminNote } : { status: d.status, adminNote: d.adminNote }, d.toShortage ? 'تم النقل إلى النواقص' : 'تم الحفظ')
+            });
+        },
         async publishCatalog(silent) {
             const items = this.catalogItems, sig = this.catalogSig;
             if (!items.length) { if (!silent) this.showToast('لا توجد منتجات بأسعار للنشر', 'warning'); return; }
-            const payload = { items, phone: this.fo('catalog', 'phone') || '', note: this.fo('catalog', 'note') || '', noPrice: !this.fo('catalog', 'show_price') };
+            const payload = Object.assign({ items }, this.catalogMeta);
             let res;
             if (silent) { try { res = await Server.call('publishCatalog', U.clean(payload), this.apiCtx); } catch (e) { res = null; } }
             else res = await this.callApi('publishCatalog', payload);

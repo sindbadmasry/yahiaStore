@@ -17,9 +17,9 @@
         'CustPayments', 'CashAdjustments', 'JournalEntries', 'Accounts',
         // optional features (Settings › Features)
         'Employees', 'Attendance', 'EmpTx', 'Payslips', 'PurchaseOrders', 'Promotions', 'Coupons', 'Loyalty',
-        'BankAccounts', 'BankTx', 'Cheques', 'Assets'];
+        'BankAccounts', 'BankTx', 'Cheques', 'Assets', 'CatalogRequests'];
     /** Read by administrators only (staff devices do not download them). */
-    const ADMIN_TABLES = ['Audit', 'Employees', 'EmpTx', 'Payslips', 'PurchaseOrders', 'BankAccounts', 'BankTx', 'Assets'];
+    const ADMIN_TABLES = ['Audit', 'Employees', 'EmpTx', 'Payslips', 'PurchaseOrders', 'BankAccounts', 'BankTx', 'Assets', 'CatalogRequests'];
     /** Added with the optional features: a device whose database rules are older just sees them empty. */
     const OPTIONAL_TABLES = ['Employees', 'Attendance', 'EmpTx', 'Payslips', 'PurchaseOrders', 'Promotions', 'Coupons', 'Loyalty', 'BankAccounts', 'BankTx', 'Cheques', 'Assets'];
     const NO_RESTORE = ['Users', 'Audit', 'Counters'];
@@ -380,7 +380,7 @@
         savePO: 'po', setPOStatus: 'po', receivePO: 'po', createVariants: 'variants', savePromotion: 'promotions', saveCoupon: 'coupons',
         adjustPoints: 'loyalty', updateContractInfo: 'inst_plus', applyLateFees: 'inst_plus', markReminded: 'inst_plus', enableTracking: 'tracking',
         saveBankAccount: 'banks', bankTransaction: 'banks', reconcileBank: 'banks', saveCheque: 'banks', setChequeStatus: 'banks',
-        closeYear: 'year_close', reopenYear: 'year_close', saveAsset: 'assets', disposeAsset: 'assets', publishCatalog: 'catalog'
+        closeYear: 'year_close', reopenYear: 'year_close', saveAsset: 'assets', disposeAsset: 'assets', publishCatalog: 'catalog', setCatalogRequest: 'catalog'
     };
     const FEATURE_NAMES = { hr: 'شؤون الموظفين', po: 'أوامر الشراء', variants: 'متغيرات المنتج', promotions: 'العروض', coupons: 'الكوبونات', loyalty: 'نقاط الولاء', inst_plus: 'ملف التقسيط', tracking: 'تتبع الصيانة', banks: 'البنوك والشيكات', year_close: 'إقفال السنة', assets: 'الأصول الثابتة', catalog: 'الكتالوج' };
 
@@ -451,6 +451,7 @@
     // ---------------- public maintenance tracking (feature "tracking")
     function randomToken(n) { const a = new Uint8Array(n || 16); crypto.getRandomValues(a); return Array.from(a, b => b.toString(36).padStart(2, '0').slice(-2)).join(''); }
     const firstName = n => String(n || '').trim().split(/\s+/)[0] || '';
+    const CATALOG_REQ_STATUSES = ['جديد', 'تم التواصل', 'تم التوفير', 'حُوّل للنواقص', 'مرفوض'];
     const MAINT_STAGES = ['تم الاستلام', 'جاري الفحص', 'جاري الإصلاح', 'جاهز للتسليم', 'تم التسليم'];
     /** Handed to the customer: «تم التسليم» (and old spellings) but never «جاهز للتسليم», which also contains «تسليم». */
     const isDelivered = st => { st = String(st || ''); return st === 'تم التسليم' || (/تسليم|سلم|Delivered|Done/i.test(st) && !/جاهز|Ready/i.test(st)); };
@@ -1920,12 +1921,29 @@
         },
 
         // ---------------- public online catalog (names, prices and availability only)
+        /** Administrator: follow up a product a customer asked for from the public catalog. */
+        setCatalogRequest(d, B, c) {
+            const deny = isAdminOnly(c); if (deny) return deny;
+            const r = byKey('CatalogRequests', 'ID', d.id);
+            if (!r) return fail('الطلب غير موجود');
+            const rec = { Updated_At: B.t, Updated_By: B.ctx.user };
+            if (d.status !== undefined) { if (!CATALOG_REQ_STATUSES.includes(d.status)) return fail('حالة غير معروفة'); rec.Status = d.status; }
+            if (d.adminNote !== undefined) rec.Admin_Note = String(d.adminNote || '').slice(0, 300);
+            if (d.toShortage) {
+                if (r.Shortage_ID) return fail('الطلب محوَّل للنواقص بالفعل');
+                const sid = newId('N');
+                B.set('Shortages', sid, B.stamp({ ID: sid, Date: B.t, Status: SHORT_OPEN, Item: String(r.Item || ''), Code: '', Qty: Math.max(1, num(r.Qty) || 1), Customer: String(r.Name || ''), Phone: String(r.Phone || ''), Note: 'من الكتالوج' + (r.Note ? ': ' + r.Note : '') }));
+                Object.assign(rec, { Shortage_ID: sid, Status: 'حُوّل للنواقص' });
+            }
+            B.set('CatalogRequests', r.ID, rec);
+            return {};
+        },
         publishCatalog(d, B, c) {
             const deny = isAdminOnly(c); if (deny) return deny;
             const items = list(d.items).slice(0, 6000).map(i => ({ n: String(i.n || '').slice(0, 120), p: d.noPrice ? 0 : round2(i.p), c: String(i.c || '').slice(0, 60), a: !!i.a, g: String(i.g || '').slice(0, 80) })).filter(i => i.n);
             const per = 1200, pages = Math.max(1, Math.ceil(items.length / per));
             for (let k = 0; k < pages; k++) B.set('Catalog', 'p' + k, { Page: k, Items: items.slice(k * per, (k + 1) * per) }, false);
-            B.set('Catalog', 'main', { Shop: String(cfgValue('shop_name') || '2M'), Phone: String(d.phone || ''), Note: String(d.note || '').slice(0, 300), NoPrice: !!d.noPrice, Updated: B.t, Pages: pages, Count: items.length }, false);
+            B.set('Catalog', 'main', { Shop: String(cfgValue('shop_name') || '2M'), Phone: String(d.phone || ''), Note: String(d.note || '').slice(0, 300), NoPrice: !!d.noPrice, Requests: !!d.requests, Address: String(d.address || '').slice(0, 160), Hours: String(d.hours || '').slice(0, 120), Updated: B.t, Pages: pages, Count: items.length }, false);
             B.noAudit = true;
             B.audit('publishCatalog', { count: items.length, pages });
             return { count: items.length, pages };
@@ -2071,7 +2089,7 @@
     }
 
     window.Server = {
-        MAIN_STORE, TABLES, PERM_DEFAULTS, BANK_TYPES,
+        MAIN_STORE, TABLES, PERM_DEFAULTS, BANK_TYPES, CATALOG_REQ_STATUSES,
         init, onAuth, login, logout, currentSession, needsSetup, setupAdmin,
         startSync, stopSync, call, exportData, restoreData, errMsg, emailFor, listAttachments,
         onLateError: null,

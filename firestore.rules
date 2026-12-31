@@ -146,5 +146,26 @@ service cloud.firestore {
       allow read: if true;
       allow create, update: if admin();
     }
+
+    // Products customers ask for from the public catalog: anyone may add one request
+    // (only these fields, short texts, when the administrator allows requests); only administrators read them.
+    function catalogRequestsOpen() {
+      return get(/databases/$(database)/documents/Catalog/main).data.get('Requests', false) == true;
+    }
+    match /CatalogRequests/{id} {
+      allow read, update: if admin();
+      allow create: if admin() || (catalogRequestsOpen()
+        && request.resource.data.keys().hasOnly(['ID', 'Date', 'Item', 'Qty', 'Name', 'Phone', 'Note', 'Status'])
+        && request.resource.data.keys().hasAll(['ID', 'Date', 'Item', 'Phone', 'Status'])
+        && request.resource.data.ID == id
+        && request.resource.data.Status == 'جديد'
+        && request.resource.data.Date is string && request.resource.data.Date.size() <= 30
+        && request.resource.data.Item is string && request.resource.data.Item.size() >= 2 && request.resource.data.Item.size() <= 120
+        && request.resource.data.Phone is string && request.resource.data.Phone.matches('^[0-9+ ]{7,16}$')
+        && (!('Name' in request.resource.data) || (request.resource.data.Name is string && request.resource.data.Name.size() <= 60))
+        && (!('Note' in request.resource.data) || (request.resource.data.Note is string && request.resource.data.Note.size() <= 300))
+        && (!('Qty' in request.resource.data) || (request.resource.data.Qty is int && request.resource.data.Qty >= 1 && request.resource.data.Qty <= 99)));
+      allow delete: if false;
+    }
   }
 }

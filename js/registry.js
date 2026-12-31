@@ -8,7 +8,7 @@
 window.APPS = [
     { id: 'dashboard', name: 'لوحة المعلومات', icon: 'fa-chart-line', color: '#017E84', menus: [{ action: 'dashboard.main', label: 'نظرة عامة' }] },
     { id: 'pos', name: 'نقطة البيع', icon: 'fa-cash-register', color: '#E46F78', need: 'sell', menus: [] },
-    { id: 'sales', name: 'المبيعات', icon: 'fa-file-invoice-dollar', color: '#F1A33F', menus: [{ action: 'sales.orders', label: 'الفواتير' }, { action: 'sales.returns', label: 'المرتجعات' }, { action: 'sales.voided', label: 'الملغاة', admin: true }, { action: 'sales.promotions', label: 'العروض', admin: true, feature: 'promotions' }, { action: 'sales.coupons', label: 'الكوبونات', admin: true, feature: 'coupons' }, { action: 'sales.lines', label: 'تحليل المبيعات' }, { action: 'sales.reporting', label: 'التقارير', admin: true }] },
+    { id: 'sales', name: 'المبيعات', icon: 'fa-file-invoice-dollar', color: '#F1A33F', menus: [{ action: 'sales.orders', label: 'الفواتير' }, { action: 'sales.returns', label: 'المرتجعات' }, { action: 'sales.voided', label: 'الملغاة', admin: true }, { action: 'sales.promotions', label: 'العروض', admin: true, feature: 'promotions' }, { action: 'sales.coupons', label: 'الكوبونات', admin: true, feature: 'coupons' }, { action: 'sales.lines', label: 'تحليل المبيعات' }, { action: 'sales.reporting', label: 'التقارير', admin: true }, { action: 'sales.catalogRequests', label: 'طلبات الكتالوج', admin: true, feature: 'catalog' }] },
     { id: 'inventory', name: 'المخزون', icon: 'fa-boxes-stacked', color: '#7C6CBF', admin: true, perm: 'view_stock', menus: [{ action: 'inventory.products', label: 'المنتجات', worker: true }, { action: 'inventory.reorder', label: 'إعادة الطلب' }, { action: 'inventory.counts', label: 'الجرد' }, { action: 'inventory.serials', label: 'السيريال والضمان' }, { action: 'inventory.transfers', label: 'تحويلات الفروع' }, { action: 'inventory.valuation', label: 'تقييم المخزون' }, { action: 'inventory.reporting', label: 'التقارير', admin: true }] },
     { id: 'shortages', name: 'النواقص', icon: 'fa-clipboard-list', color: '#C2410C', feature: 'app_shortages', need: 'shortages', menus: [{ action: 'shortages.requests', label: 'طلبات العملاء' }, { action: 'shortages.items', label: 'أصناف ناقصة' }, { action: 'shortages.reporting', label: 'التقارير', admin: true }] },
     { id: 'maintenance', name: 'الصيانة', icon: 'fa-screwdriver-wrench', color: '#3E87C4', feature: 'app_maintenance', need: ['maintenance', 'maint_collect'], menus: [{ action: 'maintenance.requests', label: 'طلبات الصيانة' }, { action: 'maintenance.reporting', label: 'التقارير', admin: true }] },
@@ -346,6 +346,38 @@ window.RegistryMixin = {
             },
 
             // ------------------------------------------------------------- Shortages
+            {
+                id: 'sales.catalogRequests', app: 'sales', title: 'طلبات الكتالوج', views: ['list', 'kanban'],
+                records: () => app.data.CatalogRequests || [],
+                searchFields: ['Item', 'Name', 'Phone', 'Note', 'Admin_Note'],
+                dateField: 'Date',
+                defaultSort: { key: 'Date', dir: 'desc' },
+                chips: { fn: r => r.Status || 'جديد', order: app.CATALOG_REQ_STATUSES },
+                groupBys: [
+                    { id: 'status', label: 'الحالة', fn: r => r.Status || 'جديد', order: app.CATALOG_REQ_STATUSES },
+                    { id: 'item', label: 'المنتج المطلوب', fn: r => r.Item || 'غير محدد' },
+                    { id: 'day', label: 'التاريخ', fn: r => U.toDayKey(r.Date) || 'غير محدد', sortDesc: true }
+                ],
+                columns: [
+                    { key: 'Date', label: 'التاريخ', type: 'datetime' },
+                    { key: 'Item', label: 'المنتج المطلوب', cls: 'fw-semibold' },
+                    { key: 'Qty', label: 'الكمية', type: 'number', mobile: false },
+                    { key: 'Name', label: 'العميل' },
+                    { key: 'Phone', label: 'الهاتف', cls: 'ltr' },
+                    { key: 'Note', label: 'ملاحظة', mobile: false },
+                    { key: 'Status', label: 'الحالة', type: 'badge', badge: r => app.catReqBadge(r) }
+                ],
+                rowClass: r => (r.Status || 'جديد') === 'جديد' ? 'row-warning' : '',
+                kanban: {
+                    title: r => r.Item,
+                    sub: r => (r.Name || 'عميل') + ' • ' + (r.Phone || ''),
+                    body: r => r.Note,
+                    badge: r => app.catReqBadge(r),
+                    amount: r => 'الكمية ' + U.int(r.Qty || 1)
+                },
+                rowButton: { label: 'واتساب', icon: 'fa-comments', show: r => !!r.Phone, fn: r => { window.open(app.catReqWhatsApp(r), '_blank'); if ((r.Status || 'جديد') === 'جديد') app.setCatalogReq(r, { status: 'تم التواصل' }, 'تم تسجيل التواصل'); } },
+                open: r => app.openCatalogRequest(r)
+            },
             {
                 id: 'shortages.requests', app: 'shortages', title: 'طلبات النواقص', views: ['list', 'kanban'],
                 records: () => app.data.Shortages || [],
